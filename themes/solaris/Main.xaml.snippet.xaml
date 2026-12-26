@@ -1,0 +1,7 @@
+<!--
+  Solaris 1.3.12 — Views/Main.xaml
+  Insert immediately after the GameClosing StackPanel (after line 4143)
+  and before the IconTopBar StackPanel.
+  TopBarIndicator must ignore GameContext: in Fullscreen it is the selected game.
+-->
+<ContentControl x:Name="DownloadMonitor_TopBarIndicator" Focusable="False"/>

@@ -1,0 +1,5 @@
+<!--
+  Solaris 1.3.12 — Views/GameDetails.xaml
+  Insert inside StackPanel x:Name="Buttons" immediately after PART_ButtonContext (line 1081).
+-->
+<ContentControl x:Name="DownloadMonitor_GameDetailsProgress"/>
