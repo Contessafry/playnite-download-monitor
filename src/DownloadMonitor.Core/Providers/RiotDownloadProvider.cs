@@ -12,14 +12,24 @@ namespace DownloadMonitor.Core
     public sealed class RiotDownloadProvider : IDownloadProvider
     {
         private readonly IFileSystem _fileSystem;
+        private readonly IClock _clock;
+        private readonly SpeedEstimator _speed;
         private readonly string? _installsJson;
         private readonly string? _metadataDirectory;
+        private readonly Dictionary<string, long> _previousBytes = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
 
         public RiotDownloadProvider(IFileSystem fileSystem, string? installsJson, string? metadataDirectory)
+            : this(fileSystem, new SystemClock(), installsJson, metadataDirectory)
+        {
+        }
+
+        public RiotDownloadProvider(IFileSystem fileSystem, IClock clock, string? installsJson, string? metadataDirectory, SpeedEstimator? speed = null)
         {
             _fileSystem = fileSystem;
+            _clock = clock;
             _installsJson = installsJson;
             _metadataDirectory = metadataDirectory;
+            _speed = speed ?? new SpeedEstimator();
         }
 
         public StoreKind Store => StoreKind.Riot;
@@ -53,8 +63,58 @@ namespace DownloadMonitor.Core
                 DetectedInstalls = Array.Empty<RiotInstall>();
             }
 
-            // Active byte progress is not available without the lockfile API.
-            return Array.Empty<DownloadStatus>();
+            var results = new List<DownloadStatus>();
+            var now = _clock.UtcNow;
+            var keys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var install in DetectedInstalls)
+            {
+                if (string.IsNullOrWhiteSpace(install.InstallDirectory))
+                {
+                    continue;
+                }
+
+                DirectoryMetrics metrics;
+                try
+                {
+                    metrics = _fileSystem.GetDirectoryMetrics(install.InstallDirectory);
+                }
+                catch
+                {
+                    continue;
+                }
+
+                if (!metrics.Exists)
+                {
+                    continue;
+                }
+
+                var key = string.IsNullOrWhiteSpace(install.StoreGameId) ? install.InstallDirectory : install.StoreGameId;
+                var grew = _previousBytes.TryGetValue(key, out var previous) && metrics.TotalBytes > previous + 64 * 1024;
+                _previousBytes[key] = metrics.TotalBytes;
+                keys.Add(key);
+                if (!grew)
+                {
+                    continue;
+                }
+
+                var status = new DownloadStatus
+                {
+                    Store = StoreKind.Riot,
+                    StoreGameId = install.StoreGameId,
+                    Name = string.IsNullOrWhiteSpace(install.Product) ? install.StoreGameId : install.Product,
+                    InstallDirectory = install.InstallDirectory,
+                    Kind = DownloadKind.Update,
+                    Phase = DownloadPhase.Downloading,
+                    BytesDone = metrics.TotalBytes,
+                    IsEstimate = true,
+                    UpdatedAt = now
+                };
+                ProgressMath.ApplySpeedAndEta(status, _speed, key, now, null);
+                results.Add(status);
+            }
+
+            _speed.ForgetMissing(keys);
+            return results;
         }
 
         public IReadOnlyList<RiotInstall> DetectInstalls()

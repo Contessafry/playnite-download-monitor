@@ -3,5 +3,6 @@
   Insert immediately after the GameClosing StackPanel (after line 4143)
   and before the IconTopBar StackPanel.
   TopBarIndicator must ignore GameContext: in Fullscreen it is the selected game.
+  Focusable=True lets the controller A button open All Downloads.
 -->
-<ContentControl x:Name="DownloadMonitor_TopBarIndicator" Focusable="False"/>
+<ContentControl x:Name="DownloadMonitor_TopBarIndicator" Focusable="True"/>

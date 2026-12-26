@@ -118,6 +118,7 @@ namespace DownloadMonitor.Core
                     BytesDone = metrics.TotalBytes,
                     BytesTotal = total,
                     BytesPerSecond = speed,
+                    EtaSeconds = SpeedEstimator.ComputeEtaSeconds(metrics.TotalBytes, total, speed),
                     IsEstimate = true,
                     UpdatedAt = now
                 };

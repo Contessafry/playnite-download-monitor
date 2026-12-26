@@ -5,7 +5,7 @@
                                              </StackPanel>
  
 +                                            <!-- DownloadMonitor: live store downloads/updates. GameContext is the selected game; the control reads global state. -->
-+                                            <ContentControl x:Name="DownloadMonitor_TopBarIndicator" Focusable="False"/>
++                                            <ContentControl x:Name="DownloadMonitor_TopBarIndicator" Focusable="True"/>
 +
                                              <!-- Icons -->
                                              <StackPanel x:Name="IconTopBar" Orientation="Horizontal" HorizontalAlignment="Center" Visibility="Collapsed">

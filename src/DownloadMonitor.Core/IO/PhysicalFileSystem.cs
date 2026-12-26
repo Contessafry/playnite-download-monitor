@@ -7,6 +7,8 @@ namespace DownloadMonitor.Core
 {
     public sealed class PhysicalFileSystem : IFileSystem
     {
+        private const FileShare SharedRead = FileShare.ReadWrite | FileShare.Delete;
+
         public bool FileExists(string path)
         {
             try
@@ -33,7 +35,7 @@ namespace DownloadMonitor.Core
 
         public string ReadAllText(string path)
         {
-            using (var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+            using (var stream = OpenShared(path))
             using (var reader = new StreamReader(stream, Encoding.UTF8, true))
             {
                 return reader.ReadToEnd();
@@ -42,7 +44,7 @@ namespace DownloadMonitor.Core
 
         public string ReadTail(string path, int maxBytes)
         {
-            using (var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+            using (var stream = OpenShared(path))
             {
                 if (stream.Length <= maxBytes)
                 {
@@ -56,6 +58,26 @@ namespace DownloadMonitor.Core
                 using (var reader = new StreamReader(stream, Encoding.UTF8, true))
                 {
                     return reader.ReadToEnd();
+                }
+            }
+        }
+
+        public string ReadFromOffset(string path, long offset, out long newOffset)
+        {
+            newOffset = offset < 0 ? 0 : offset;
+            using (var stream = OpenShared(path))
+            {
+                if (offset < 0 || offset > stream.Length)
+                {
+                    offset = 0;
+                }
+
+                stream.Seek(offset, SeekOrigin.Begin);
+                using (var reader = new StreamReader(stream, Encoding.UTF8, true, 4096, true))
+                {
+                    var text = reader.ReadToEnd();
+                    newOffset = stream.Length;
+                    return text;
                 }
             }
         }
@@ -142,9 +164,14 @@ namespace DownloadMonitor.Core
                             latest = file.LastWriteTimeUtc;
                         }
                     }
+                    catch (IOException)
+                    {
+                    }
+                    catch (UnauthorizedAccessException)
+                    {
+                    }
                     catch
                     {
-                        // Skip files that disappear or cannot be read.
                     }
                 }
             }
@@ -154,6 +181,11 @@ namespace DownloadMonitor.Core
             }
 
             return new DirectoryMetrics(true, total, latest);
+        }
+
+        private static FileStream OpenShared(string path)
+        {
+            return new FileStream(path, FileMode.Open, FileAccess.Read, SharedRead);
         }
     }
 }

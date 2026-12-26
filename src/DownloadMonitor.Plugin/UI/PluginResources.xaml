@@ -1,0 +1,26 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <!-- Self-contained Solaris 1.3.12 fallbacks. Never bind Color to DynamicResource. -->
+    <SolidColorBrush x:Key="DownloadMonitor.BackgroundBrush" Color="#0b0c0d"/>
+    <SolidColorBrush x:Key="DownloadMonitor.BackgroundAltBrush" Color="#16181a"/>
+    <SolidColorBrush x:Key="DownloadMonitor.BackgroundAlt2Brush" Color="#212326"/>
+    <SolidColorBrush x:Key="DownloadMonitor.Translucent05Brush" Color="#0dffffff"/>
+    <SolidColorBrush x:Key="DownloadMonitor.Translucent10Brush" Color="#1affffff"/>
+    <SolidColorBrush x:Key="DownloadMonitor.ScrimBrush" Color="#80000000"/>
+    <SolidColorBrush x:Key="DownloadMonitor.ScrimStrongBrush" Color="#CC0b0c0d"/>
+    <SolidColorBrush x:Key="DownloadMonitor.GlyphBrush" Color="#ffc68c"/>
+    <SolidColorBrush x:Key="DownloadMonitor.GlyphLightBrush" Color="#ffe5cc"/>
+    <SolidColorBrush x:Key="DownloadMonitor.WarmBorderBrush" Color="#33ffc68c"/>
+    <SolidColorBrush x:Key="DownloadMonitor.SoftBorderBrush" Color="#26ffffff"/>
+    <SolidColorBrush x:Key="DownloadMonitor.TextBrush" Color="#ffffffff"/>
+    <SolidColorBrush x:Key="DownloadMonitor.MutedTextBrush" Color="#b3ffffff"/>
+
+    <LinearGradientBrush x:Key="DownloadMonitor.ProgressFillBrush" StartPoint="0,0.5" EndPoint="1,0.5">
+        <GradientStop Color="#ffc68c" Offset="0"/>
+        <GradientStop Color="#ffe5cc" Offset="1"/>
+    </LinearGradientBrush>
+
+    <FontFamily x:Key="DownloadMonitor.FontFamily">Bahnschrift, Segoe UI</FontFamily>
+    <FontFamily x:Key="DownloadMonitor.FontFamilyLight">Bahnschrift SemiLight, Bahnschrift, Segoe UI</FontFamily>
+    <FontFamily x:Key="DownloadMonitor.IconFontFamily">Segoe Fluent Icons, Segoe MDL2 Assets</FontFamily>
+</ResourceDictionary>

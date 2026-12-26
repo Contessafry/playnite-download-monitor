@@ -1,7 +1,7 @@
 Id: DownloadMonitor_a3f8c2e1-7b94-4d6a-9c15-2e8f0b4d7a61
 Name: Download Monitor
 Author: DownloadMonitor
-Version: 1.0
+Version: 2.0.0
 Module: DownloadMonitor.dll
 Type: GenericPlugin
 Icon: icon.png

@@ -62,6 +62,28 @@ namespace DownloadMonitor.Core.Tests
             return text.Length <= maxBytes ? text : text.Substring(text.Length - maxBytes);
         }
 
+        public string ReadFromOffset(string path, long offset, out long newOffset)
+        {
+            if (!_files.TryGetValue(Normalize(path), out var entry))
+            {
+                throw new FileNotFoundException(path);
+            }
+
+            var bytes = entry.Bytes;
+            if (offset < 0 || offset > bytes.LongLength)
+            {
+                offset = 0;
+            }
+
+            newOffset = bytes.LongLength;
+            if (offset >= bytes.LongLength)
+            {
+                return string.Empty;
+            }
+
+            return System.Text.Encoding.UTF8.GetString(bytes, (int)offset, bytes.Length - (int)offset);
+        }
+
         public IReadOnlyList<string> EnumerateFiles(string directory, string searchPattern, bool recursive)
         {
             var root = Normalize(directory);

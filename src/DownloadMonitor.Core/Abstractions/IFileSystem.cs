@@ -9,6 +9,7 @@ namespace DownloadMonitor.Core
         bool DirectoryExists(string path);
         string ReadAllText(string path);
         string ReadTail(string path, int maxBytes);
+        string ReadFromOffset(string path, long offset, out long newOffset);
         IReadOnlyList<string> EnumerateFiles(string directory, string searchPattern, bool recursive);
         IReadOnlyList<string> EnumerateDirectories(string directory);
         bool TryGetFileMetrics(string path, out long length, out DateTime lastWriteUtc);
