@@ -1,5 +1,13 @@
 <!--
   Solaris 1.3.12 — Views/GameDetails.xaml
-  Insert inside StackPanel x:Name="Buttons" immediately after PART_ButtonContext (line 1081).
+  Replace the horizontal Buttons StackPanel in Grid.Row="6" with this vertical wrapper.
+  DownloadMonitor_GameDetailsProgress sits above the original button row and collapses
+  to 0px when the selected game has no active download.
 -->
-<ContentControl x:Name="DownloadMonitor_GameDetailsProgress"/>
+<StackPanel Grid.Row="6" Orientation="Vertical" HorizontalAlignment="Left" VerticalAlignment="Bottom">
+    <ContentControl x:Name="DownloadMonitor_GameDetailsProgress" Margin="0,0,0,12" />
+    <StackPanel x:Name="Buttons" Orientation="Horizontal" HorizontalAlignment="Left" VerticalAlignment="Bottom">
+        <ButtonEx x:Name="PART_ButtonContext" MaxWidth="250" Width="{Binding ActualWidth, ElementName=TimePlayed}" Margin="0,0,10,0" Tag="Alt" />
+        <!-- Keep the remaining original Buttons children here (NowPlaying, Play, Install, ...). -->
+    </StackPanel>
+</StackPanel>

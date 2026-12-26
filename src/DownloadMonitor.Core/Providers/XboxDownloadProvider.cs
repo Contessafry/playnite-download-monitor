@@ -17,6 +17,8 @@ namespace DownloadMonitor.Core
         private readonly IGameCatalog _catalog;
         private readonly string? _xboxGamesDirectory;
         private readonly SpeedEstimator _speed;
+        private readonly IProcessIoSampler _ioSampler;
+        private readonly IoProgressTracker _ioProgress = new IoProgressTracker();
         private readonly Dictionary<string, long> _previousBytes = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
 
         public XboxDownloadProvider(
@@ -25,7 +27,8 @@ namespace DownloadMonitor.Core
             IDeliveryOptimizationSource deliveryOptimization,
             IGameCatalog catalog,
             string? xboxGamesDirectory,
-            SpeedEstimator? speed = null)
+            SpeedEstimator? speed = null,
+            IProcessIoSampler? ioSampler = null)
         {
             _fileSystem = fileSystem;
             _clock = clock;
@@ -33,6 +36,7 @@ namespace DownloadMonitor.Core
             _catalog = catalog;
             _xboxGamesDirectory = xboxGamesDirectory;
             _speed = speed ?? new SpeedEstimator();
+            _ioSampler = ioSampler ?? NullProcessIoSampler.Instance;
         }
 
         public StoreKind Store => StoreKind.Xbox;
@@ -82,6 +86,8 @@ namespace DownloadMonitor.Core
                 }
 
                 var now = _clock.UtcNow;
+                var writeBytes = IoProgressFallback.SampleWrite(_ioSampler, StoreProcessNames.Xbox);
+                var activeKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                 foreach (var job in jobs)
                 {
                     var match = MatchJob(job, xboxGames);
@@ -139,7 +145,9 @@ namespace DownloadMonitor.Core
                         IsEstimate = folderBytes > job.TotalBytesDownloaded,
                         UpdatedAt = now
                     };
+                    IoProgressFallback.Apply(status, _ioProgress, key, writeBytes);
                     ProgressMath.ApplySpeedAndEta(status, _speed, key, now, null);
+                    activeKeys.Add(key);
                     results.Add(status);
                 }
 
@@ -182,9 +190,13 @@ namespace DownloadMonitor.Core
                         IsEstimate = true,
                         UpdatedAt = now
                     };
+                    IoProgressFallback.Apply(status, _ioProgress, key, writeBytes);
                     ProgressMath.ApplySpeedAndEta(status, _speed, key, now, null);
+                    activeKeys.Add(key);
                     results.Add(status);
                 }
+
+                _ioProgress.ForgetMissing(activeKeys);
             }
             catch
             {

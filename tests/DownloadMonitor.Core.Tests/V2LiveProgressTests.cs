@@ -10,28 +10,30 @@ namespace DownloadMonitor.Core.Tests
     public class V2LiveProgressTests
     {
         [Fact]
-        public void SteamStaleAcfUsesDownloadingFolderAndLogAcrossTicks()
+        public void SteamStaleAcfUsesLogAndIoDeltaAcrossTicks()
         {
             var fs = new MemoryFileSystem();
             var clock = new FakeClock();
             SeedSteam(fs, "4000", Manifest("4000", "Garry's Mod", "1048576", "GarrysMod", 10_000_000, 0, 0, 0));
             fs.AddDirectory("C:\\Steam\\logs");
             fs.AddFile("C:\\Steam\\logs\\content_log.txt",
+                "[2026-12-25 12:00:00] AppID 4000 update started : download 0/10000000, store 0/0, reuse 0/0, delta 0/0, stage 0/0\n" +
                 "[2026-12-25 12:00:00] AppID 4000 state changed : Update Running,Downloading,\n" +
                 "[2026-12-25 12:00:00] Current download rate: 16.000 Mbps\n");
             fs.AddDirectory("C:\\Steam\\steamapps\\downloading\\4000");
-            fs.AddBinaryFile("C:\\Steam\\steamapps\\downloading\\4000\\chunk.bin", 1_000_000, clock.UtcNow);
+            fs.AddBinaryFile("C:\\Steam\\steamapps\\downloading\\4000\\chunk.bin", 10_000_000, clock.UtcNow);
 
-            var provider = new SteamDownloadProvider(fs, clock, "C:\\Steam");
+            var io = new FakeIo();
+            var provider = new SteamDownloadProvider(fs, clock, "C:\\Steam", ioSampler: io);
             var first = Assert.Single(provider.Poll());
             Assert.Equal(DownloadPhase.Downloading, first.Phase);
             Assert.True(first.IsActivelyTransferring);
-            Assert.Equal(1_000_000, first.BytesDone);
-            Assert.True(first.Progress > 0);
+            Assert.True(first.Progress < 0.05);
 
             clock.UtcNow = clock.UtcNow.AddSeconds(2);
-            fs.AddBinaryFile("C:\\Steam\\steamapps\\downloading\\4000\\chunk.bin", 3_000_000, clock.UtcNow);
+            io.WriteTransferCount += 3_000_000;
             fs.AddFile("C:\\Steam\\logs\\content_log.txt",
+                "[2026-12-25 12:00:00] AppID 4000 update started : download 0/10000000, store 0/0, reuse 0/0, delta 0/0, stage 0/0\n" +
                 "[2026-12-25 12:00:00] AppID 4000 state changed : Update Running,Downloading,\n" +
                 "[2026-12-25 12:00:00] Current download rate: 16.000 Mbps\n" +
                 "[2026-12-25 12:00:02] Current download rate: 16.000 Mbps\n");
@@ -303,6 +305,16 @@ namespace DownloadMonitor.Core.Tests
                    " \"BytesToStage\" \"" + bytesToStage + "\"\n" +
                    " \"BytesStaged\" \"" + bytesStaged + "\"\n" +
                    "}\n";
+        }
+
+        private sealed class FakeIo : IProcessIoSampler
+        {
+            public long WriteTransferCount { get; set; }
+
+            public ProcessIoSnapshot Sample(System.Collections.Generic.IReadOnlyList<string> processNames)
+            {
+                return new ProcessIoSnapshot(0, WriteTransferCount, 0);
+            }
         }
 
         private sealed class ThrowingCatalog : IGameCatalog

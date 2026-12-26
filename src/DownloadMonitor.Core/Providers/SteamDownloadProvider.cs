@@ -23,17 +23,24 @@ namespace DownloadMonitor.Core
         private readonly IFileSystem _fileSystem;
         private readonly IClock _clock;
         private readonly SpeedEstimator _speed;
+        private readonly IProcessIoSampler _ioSampler;
+        private readonly IoProgressTracker _ioProgress = new IoProgressTracker();
         private readonly string? _steamRoot;
         private readonly IncrementalLogTail _logTail = new IncrementalLogTail();
         private readonly SteamContentLogState _logState = new SteamContentLogState();
-        private readonly Dictionary<string, long> _previousFolderBytes = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
 
-        public SteamDownloadProvider(IFileSystem fileSystem, IClock clock, string? steamRoot, SpeedEstimator? speed = null)
+        public SteamDownloadProvider(
+            IFileSystem fileSystem,
+            IClock clock,
+            string? steamRoot,
+            SpeedEstimator? speed = null,
+            IProcessIoSampler? ioSampler = null)
         {
             _fileSystem = fileSystem;
             _clock = clock;
             _steamRoot = steamRoot;
             _speed = speed ?? new SpeedEstimator();
+            _ioSampler = ioSampler ?? NullProcessIoSampler.Instance;
         }
 
         public StoreKind Store => StoreKind.Steam;
@@ -65,13 +72,14 @@ namespace DownloadMonitor.Core
             {
                 var now = _clock.UtcNow;
                 RefreshLog(now);
+                var writeBytes = SampleWriteBytes();
                 var activeKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                 foreach (var library in DiscoverLibraries(_steamRoot!))
                 {
                     var steamapps = IoPath.Combine(library, "steamapps");
                     foreach (var manifest in SafeEnumerate(steamapps, "appmanifest_*.acf"))
                     {
-                        var status = TryReadManifest(library, manifest, now);
+                        var status = TryReadManifest(library, manifest, now, writeBytes);
                         if (status == null)
                         {
                             continue;
@@ -83,6 +91,7 @@ namespace DownloadMonitor.Core
                 }
 
                 _speed.ForgetMissing(activeKeys);
+                _ioProgress.ForgetMissing(activeKeys);
             }
             catch
             {
@@ -155,6 +164,18 @@ namespace DownloadMonitor.Core
             SteamContentLog.ApplyLines(_logState, lines, now);
         }
 
+        private long SampleWriteBytes()
+        {
+            try
+            {
+                return _ioSampler.Sample(StoreProcessNames.Steam).WriteTransferCount;
+            }
+            catch
+            {
+                return 0;
+            }
+        }
+
         private IEnumerable<string> DiscoverLibraries(string steamRoot)
         {
             var vdfPath = IoPath.Combine(steamRoot, "steamapps", "libraryfolders.vdf");
@@ -179,7 +200,7 @@ namespace DownloadMonitor.Core
             return ParseLibraryFolders(text, steamRoot);
         }
 
-        private DownloadStatus? TryReadManifest(string library, string manifestPath, DateTime now)
+        private DownloadStatus? TryReadManifest(string library, string manifestPath, DateTime now, long writeBytes)
         {
             string text;
             try
@@ -214,91 +235,118 @@ namespace DownloadMonitor.Core
             var bytesToStage = app.GetInt64("BytesToStage") ?? 0;
             var bytesStaged = app.GetInt64("BytesStaged") ?? 0;
             var stagingSize = app.GetInt64("StagingSize") ?? 0;
-            var fullyInstalled = (flags & FullyInstalled) != 0;
+            var fullyInstalled = flags == FullyInstalled || ((flags & FullyInstalled) != 0 && (flags & RunningMask) == 0 && (flags & UpdatePaused) == 0 && (flags & UpdateRequired) == 0 && (flags & UpdateStarted) == 0);
             var paused = (flags & UpdatePaused) != 0;
             var running = (flags & RunningMask) != 0;
             var updateRequired = (flags & UpdateRequired) != 0;
             var updateStarted = (flags & UpdateStarted) != 0;
+            var committing = (flags & Committing) != 0;
 
             _logState.Apps.TryGetValue(appId!, out var logApp);
-            if (logApp != null && logApp.Completed && fullyInstalled && !running && !paused)
+            if (logApp != null && logApp.Completed)
             {
                 return null;
             }
 
-            var downloadingBytes = MeasureFolder(IoPath.Combine(library, "steamapps", "downloading", appId!));
-            var tempBytes = MeasureFolder(IoPath.Combine(library, "steamapps", "temp", appId!));
-            var folderBytes = Math.Max(downloadingBytes, tempBytes);
-            var folderGrew = false;
-            if (_previousFolderBytes.TryGetValue(appId!, out var previousFolder))
+            if (fullyInstalled && !running && !paused && !updateRequired && (logApp == null || logApp.Completed || logApp.Phase == null))
             {
-                folderGrew = folderBytes > previousFolder;
+                return null;
             }
 
-            _previousFolderBytes[appId!] = folderBytes;
+            if ((flags & FullyInstalled) != 0 && !running && !paused && !updateRequired &&
+                (logApp == null || (!logApp.Completed && logApp.Phase != DownloadPhase.Downloading && logApp.Phase != DownloadPhase.Staging && logApp.Phase != DownloadPhase.Verifying && logApp.Phase != DownloadPhase.Paused)))
+            {
+                return null;
+            }
 
             var logActive = logApp != null && !logApp.Completed &&
                 (logApp.Phase == DownloadPhase.Downloading || logApp.Phase == DownloadPhase.Staging || logApp.Phase == DownloadPhase.Verifying);
             var logPaused = logApp != null && logApp.Phase == DownloadPhase.Paused;
             var logQueued = logApp != null && logApp.Phase == DownloadPhase.Queued;
-            var rateActive = _logState.CurrentDownloadRateBytesPerSecond.HasValue &&
-                             _logState.CurrentDownloadRateBytesPerSecond.Value > 0 &&
-                             (logActive || running);
+            var rateActive = FreshStoreRate(now).HasValue && (logActive || running);
 
-            var incompleteDownload = bytesToDownload > 0 && bytesDownloaded < bytesToDownload;
-            var incompleteStage = bytesToStage > 0 && bytesStaged < bytesToStage;
+            var downloadTotal = Math.Max(bytesToDownload, logApp?.DownloadTotal ?? 0);
+            var downloadDone = Math.Max(bytesDownloaded, logApp?.DownloadDone ?? 0);
+            var stageTotal = Math.Max(Math.Max(bytesToStage, stagingSize), logApp?.StageTotal ?? 0);
+            var stageDone = Math.Max(bytesStaged, logApp?.StageDone ?? 0);
+
+            var incompleteDownload = downloadTotal > 0 && downloadDone < downloadTotal;
+            var incompleteStage = stageTotal > 0 && stageDone < stageTotal;
 
             if (!running && !paused && !updateRequired && !updateStarted && !logActive && !logPaused && !logQueued &&
-                !(incompleteDownload && !fullyInstalled) && folderBytes <= 0)
+                !(incompleteDownload && (flags & FullyInstalled) == 0) &&
+                !(incompleteStage && (flags & FullyInstalled) == 0))
             {
                 return null;
             }
 
-            if ((flags & Uninstalled) != 0 && !running && folderBytes <= 0 && !logActive)
+            if ((flags & Uninstalled) != 0 && !running && !logActive)
             {
                 return null;
             }
 
-            if (fullyInstalled && !running && !paused && !updateRequired && !logActive && !logPaused && folderBytes <= 0)
+            var kind = (flags & FullyInstalled) != 0 ? DownloadKind.Update : DownloadKind.Install;
+            var phase = ResolvePhase(flags, paused || logPaused, running || logActive, logApp);
+            if (logApp != null && logApp.Committing)
             {
-                return null;
+                committing = true;
+                phase = DownloadPhase.Staging;
             }
-
-            var kind = fullyInstalled ? DownloadKind.Update : DownloadKind.Install;
-            var phase = ResolvePhase(flags, paused || logPaused, running || logActive, folderGrew || folderBytes > 0, logApp);
 
             if (phase == DownloadPhase.Completed)
             {
                 return null;
             }
 
-            double? progress = null;
-            long? done = null;
-            long? total = null;
-
-            if ((phase == DownloadPhase.Staging || (flags & Committing) != 0 || (flags & Staging) != 0) && (bytesToStage > 0 || stagingSize > 0))
+            var useStage = stageTotal > 0;
+            long total = useStage ? stageTotal : downloadTotal;
+            long authoritative = useStage ? stageDone : downloadDone;
+            if (!useStage && downloadTotal <= 0 && logApp?.BytesTotal != null)
             {
-                total = bytesToStage > 0 ? bytesToStage : stagingSize;
-                done = Math.Max(bytesStaged, tempBytes);
-                done = ProgressMath.Cap(done.Value, total);
-                progress = total > 0 ? ProgressMath.Clamp01((double)done.Value / total.Value) : (double?)null;
+                total = logApp.BytesTotal.Value;
+                authoritative = Math.Max(authoritative, logApp.BytesDone ?? 0);
             }
-            else if (bytesToDownload > 0 || folderBytes > 0 || (logApp != null && logApp.BytesTotal.HasValue))
+
+            var complete = false;
+            var integrated = authoritative;
+            if (phase != DownloadPhase.Queued && phase != DownloadPhase.Paused && total > 0)
             {
-                total = bytesToDownload > 0 ? bytesToDownload : logApp?.BytesTotal;
-                var acfDone = bytesDownloaded;
-                var logDone = logApp?.BytesDone ?? 0;
-                done = Math.Max(acfDone, Math.Max(folderBytes, logDone));
-                if (total.HasValue)
+                integrated = _ioProgress.Integrate(appId!, authoritative, total, writeBytes, complete);
+            }
+            else if (total > 0)
+            {
+                integrated = ProgressMath.Cap(authoritative, total);
+            }
+
+            if (committing && total > 0)
+            {
+                var nearDone = (long)Math.Floor(total * IoProgressTracker.IncompleteCap);
+                if (integrated < nearDone)
                 {
-                    done = ProgressMath.Cap(done.Value, total);
-                    progress = total.Value > 0 ? ProgressMath.Clamp01((double)done.Value / total.Value) : (double?)null;
+                    integrated = nearDone;
                 }
             }
 
-            // Idle queued items at 0% with no folder growth stay Queued.
+            double? progress = null;
+            long? done = null;
+            long? totalOut = null;
+            if (total > 0)
+            {
+                done = integrated;
+                totalOut = total;
+                progress = ProgressMath.Clamp01((double)integrated / total);
+                if (progress > IoProgressTracker.IncompleteCap)
+                {
+                    progress = IoProgressTracker.IncompleteCap;
+                }
+            }
+            else if (integrated > 0)
+            {
+                done = integrated;
+            }
+
             if (phase != DownloadPhase.Paused &&
-                !running && !logActive && !folderGrew && folderBytes <= 0 &&
+                !running && !logActive &&
                 (!done.HasValue || done.Value <= 0) &&
                 (updateRequired || updateStarted || logQueued))
             {
@@ -325,17 +373,34 @@ namespace DownloadMonitor.Core
                 Phase = phase,
                 Progress = progress,
                 BytesDone = done,
-                BytesTotal = total,
-                IsEstimate = false,
+                BytesTotal = totalOut,
+                IsEstimate = integrated > authoritative,
                 UpdatedAt = now
             };
 
-            var storeRate = status.IsActivelyTransferring ? _logState.CurrentDownloadRateBytesPerSecond : null;
+            var storeRate = status.IsActivelyTransferring ? FreshStoreRate(now) : null;
             ProgressMath.ApplySpeedAndEta(status, _speed, appId!, now, storeRate);
             return status;
         }
 
-        private static DownloadPhase ResolvePhase(ulong flags, bool paused, bool runningOrLogActive, bool folderLive, SteamAppLogState? logApp)
+        private double? FreshStoreRate(DateTime now)
+        {
+            if (!_logState.CurrentDownloadRateBytesPerSecond.HasValue ||
+                _logState.CurrentDownloadRateBytesPerSecond.Value <= 0 ||
+                !_logState.CurrentDownloadRateAt.HasValue)
+            {
+                return null;
+            }
+
+            if ((now - _logState.CurrentDownloadRateAt.Value).TotalSeconds > 8)
+            {
+                return null;
+            }
+
+            return _logState.CurrentDownloadRateBytesPerSecond;
+        }
+
+        private static DownloadPhase ResolvePhase(ulong flags, bool paused, bool runningOrLogActive, SteamAppLogState? logApp)
         {
             if (paused)
             {
@@ -344,7 +409,7 @@ namespace DownloadMonitor.Core
 
             if (logApp != null && logApp.Phase.HasValue && logApp.Phase != DownloadPhase.Completed)
             {
-                if (logApp.Phase == DownloadPhase.Queued && (runningOrLogActive || folderLive))
+                if (logApp.Phase == DownloadPhase.Queued && runningOrLogActive)
                 {
                     return DownloadPhase.Downloading;
                 }
@@ -360,12 +425,22 @@ namespace DownloadMonitor.Core
                 return DownloadPhase.Verifying;
             }
 
-            if ((flags & Staging) != 0 || (flags & Committing) != 0 || (flags & Preallocating) != 0)
+            if ((flags & Committing) != 0)
             {
                 return DownloadPhase.Staging;
             }
 
-            if ((flags & Downloading) != 0 || (flags & UpdateRunning) != 0 || runningOrLogActive || folderLive)
+            if ((flags & Downloading) != 0)
+            {
+                return DownloadPhase.Downloading;
+            }
+
+            if ((flags & Staging) != 0 || (flags & Preallocating) != 0)
+            {
+                return DownloadPhase.Staging;
+            }
+
+            if ((flags & UpdateRunning) != 0 || runningOrLogActive)
             {
                 return DownloadPhase.Downloading;
             }
@@ -376,19 +451,6 @@ namespace DownloadMonitor.Core
             }
 
             return DownloadPhase.Queued;
-        }
-
-        private long MeasureFolder(string directory)
-        {
-            try
-            {
-                var metrics = _fileSystem.GetDirectoryMetrics(directory);
-                return metrics.Exists ? Math.Max(metrics.TotalBytes, 0) : 0;
-            }
-            catch
-            {
-                return 0;
-            }
         }
 
         private IReadOnlyList<string> SafeEnumerate(string directory, string pattern)

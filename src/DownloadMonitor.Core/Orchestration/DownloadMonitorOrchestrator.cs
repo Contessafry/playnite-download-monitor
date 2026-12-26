@@ -35,8 +35,8 @@ namespace DownloadMonitor.Core
             _matcher = new GameMatcher();
             _state = state;
             _marshal = marshal;
-            _activeInterval = activeInterval ?? TimeSpan.FromSeconds(2);
-            _idleInterval = idleInterval ?? TimeSpan.FromSeconds(5);
+            _activeInterval = activeInterval ?? TimeSpan.FromSeconds(1);
+            _idleInterval = idleInterval ?? TimeSpan.FromSeconds(1);
         }
 
         public IReadOnlyList<DownloadStatus> PollOnce()

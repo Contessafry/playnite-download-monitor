@@ -9,58 +9,97 @@ namespace DownloadMonitor.Plugin.UI
     {
         private readonly TextBlock _store;
         private readonly TextBlock _title;
-        private readonly TextBlock _meta;
+        private readonly TextBlock _percent;
+        private readonly TextBlock _bytes;
+        private readonly TextBlock _speed;
+        private readonly TextBlock _eta;
         private readonly ProgressTrack _bar;
         private readonly Border _card;
         private readonly Border _storePill;
 
         public GameDetailsProgressControl()
         {
-            Margin = new Thickness(0, 8, 0, 0);
-            MinWidth = 280;
+            Margin = new Thickness(0);
+            MinWidth = 460;
+            MaxWidth = 620;
             _store = new TextBlock
             {
                 FontFamily = SolarisTheme.Font,
-                FontSize = 12,
+                FontSize = 18,
                 VerticalAlignment = VerticalAlignment.Center
             };
             _storePill = new Border
             {
                 CornerRadius = new CornerRadius(8),
-                Padding = new Thickness(8, 3, 8, 3),
-                Margin = new Thickness(0, 0, 10, 0),
+                Padding = new Thickness(10, 4, 10, 4),
+                Margin = new Thickness(0, 0, 12, 0),
                 Child = _store,
                 VerticalAlignment = VerticalAlignment.Center
             };
             _title = new TextBlock
             {
                 FontFamily = SolarisTheme.Font,
-                FontSize = 16,
+                FontSize = 20,
                 VerticalAlignment = VerticalAlignment.Center,
                 TextTrimming = TextTrimming.CharacterEllipsis
             };
-            _meta = new TextBlock
+            _percent = new TextBlock
+            {
+                FontFamily = SolarisTheme.Font,
+                FontSize = 20,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            _bytes = new TextBlock
             {
                 FontFamily = SolarisTheme.FontLight,
-                FontSize = 14,
-                Margin = new Thickness(0, 6, 0, 8)
+                FontSize = 18,
+                VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(12, 0, 0, 0)
             };
-            _bar = new ProgressTrack(6);
+            _speed = new TextBlock
+            {
+                FontFamily = SolarisTheme.Font,
+                FontSize = 18,
+                VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(12, 0, 0, 0)
+            };
+            _eta = new TextBlock
+            {
+                FontFamily = SolarisTheme.FontLight,
+                FontSize = 18,
+                VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(12, 0, 0, 0)
+            };
+            _bar = new ProgressTrack(10)
+            {
+                Margin = new Thickness(0, 10, 0, 0)
+            };
 
             var header = new DockPanel();
             DockPanel.SetDock(_storePill, Dock.Left);
+            DockPanel.SetDock(_percent, Dock.Right);
             header.Children.Add(_storePill);
+            header.Children.Add(_percent);
             header.Children.Add(_title);
+
+            var meta = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                Margin = new Thickness(0, 8, 0, 0)
+            };
+            meta.Children.Add(_bytes);
+            meta.Children.Add(_speed);
+            meta.Children.Add(_eta);
 
             var panel = new StackPanel();
             panel.Children.Add(header);
-            panel.Children.Add(_meta);
+            panel.Children.Add(meta);
             panel.Children.Add(_bar);
 
             _card = new Border
             {
                 CornerRadius = new CornerRadius(12),
-                Padding = new Thickness(14, 12, 14, 12),
+                Padding = new Thickness(16, 12, 16, 12),
                 BorderThickness = new Thickness(1),
                 Child = panel,
                 Effect = SolarisTheme.SoftShadow()
@@ -83,9 +122,13 @@ namespace DownloadMonitor.Plugin.UI
             _storePill.Background = SolarisTheme.PanelAltBrush(this);
             _store.Foreground = SolarisTheme.GlyphBrush(this);
             _title.Foreground = SolarisTheme.TextBrush(this);
-            _meta.Foreground = SolarisTheme.GlyphLightBrush(this);
+            _percent.Foreground = SolarisTheme.TextBrush(this);
+            _bytes.Foreground = SolarisTheme.GlyphLightBrush(this);
+            _speed.Foreground = SolarisTheme.GlyphBrush(this);
+            _eta.Foreground = SolarisTheme.GlyphLightBrush(this);
             _store.Text = SolarisTheme.StoreLabel(status.Store);
             _title.Text = SolarisTheme.PhaseLabel(status.Phase);
+            _percent.Text = SolarisTheme.FormatPercent(status.Progress);
 
             var bytes = string.Empty;
             if (status.BytesDone.HasValue)
@@ -97,12 +140,14 @@ namespace DownloadMonitor.Plugin.UI
                 }
             }
 
+            _bytes.Text = bytes;
+            _bytes.Visibility = string.IsNullOrEmpty(bytes) ? Visibility.Collapsed : Visibility.Visible;
             var speed = SolarisTheme.FormatSpeed(status.BytesPerSecond);
+            _speed.Text = speed;
+            _speed.Visibility = string.IsNullOrEmpty(speed) ? Visibility.Collapsed : Visibility.Visible;
             var eta = SolarisTheme.FormatEta(status.EtaSeconds);
-            _meta.Text = SolarisTheme.FormatPercent(status.Progress) +
-                         (string.IsNullOrEmpty(bytes) ? string.Empty : "   " + bytes) +
-                         (string.IsNullOrEmpty(speed) ? string.Empty : "   " + speed) +
-                         (string.IsNullOrEmpty(eta) ? string.Empty : "   " + eta);
+            _eta.Text = eta;
+            _eta.Visibility = string.IsNullOrEmpty(eta) ? Visibility.Collapsed : Visibility.Visible;
             _bar.ApplyTheme(this);
             _bar.SetProgress(status.Progress);
         }

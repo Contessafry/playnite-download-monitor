@@ -14,22 +14,28 @@ namespace DownloadMonitor.Core
         private readonly IFileSystem _fileSystem;
         private readonly IClock _clock;
         private readonly SpeedEstimator _speed;
+        private readonly IProcessIoSampler _ioSampler;
+        private readonly IoProgressTracker _ioProgress = new IoProgressTracker();
         private readonly string? _installsJson;
         private readonly string? _metadataDirectory;
         private readonly Dictionary<string, long> _previousBytes = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, DownloadStatus> _lastLive = new Dictionary<string, DownloadStatus>(StringComparer.OrdinalIgnoreCase);
+        private long _lastWriteBytes;
+        private bool _hasWriteSample;
 
         public RiotDownloadProvider(IFileSystem fileSystem, string? installsJson, string? metadataDirectory)
             : this(fileSystem, new SystemClock(), installsJson, metadataDirectory)
         {
         }
 
-        public RiotDownloadProvider(IFileSystem fileSystem, IClock clock, string? installsJson, string? metadataDirectory, SpeedEstimator? speed = null)
+        public RiotDownloadProvider(IFileSystem fileSystem, IClock clock, string? installsJson, string? metadataDirectory, SpeedEstimator? speed = null, IProcessIoSampler? ioSampler = null)
         {
             _fileSystem = fileSystem;
             _clock = clock;
             _installsJson = installsJson;
             _metadataDirectory = metadataDirectory;
             _speed = speed ?? new SpeedEstimator();
+            _ioSampler = ioSampler ?? NullProcessIoSampler.Instance;
         }
 
         public StoreKind Store => StoreKind.Riot;
@@ -65,6 +71,10 @@ namespace DownloadMonitor.Core
 
             var results = new List<DownloadStatus>();
             var now = _clock.UtcNow;
+            var writeBytes = IoProgressFallback.SampleWrite(_ioSampler, StoreProcessNames.Riot);
+            var ioDelta = _hasWriteSample && writeBytes > _lastWriteBytes ? writeBytes - _lastWriteBytes : 0;
+            _lastWriteBytes = writeBytes;
+            _hasWriteSample = true;
             var keys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (var install in DetectedInstalls)
             {
@@ -92,7 +102,8 @@ namespace DownloadMonitor.Core
                 var grew = _previousBytes.TryGetValue(key, out var previous) && metrics.TotalBytes > previous + 64 * 1024;
                 _previousBytes[key] = metrics.TotalBytes;
                 keys.Add(key);
-                if (!grew)
+                var ioMoved = ioDelta > 0 && _lastLive.ContainsKey(key);
+                if (!grew && !ioMoved)
                 {
                     continue;
                 }
@@ -109,11 +120,14 @@ namespace DownloadMonitor.Core
                     IsEstimate = true,
                     UpdatedAt = now
                 };
+                IoProgressFallback.Apply(status, _ioProgress, key, writeBytes);
                 ProgressMath.ApplySpeedAndEta(status, _speed, key, now, null);
+                _lastLive[key] = status.Clone();
                 results.Add(status);
             }
 
             _speed.ForgetMissing(keys);
+            _ioProgress.ForgetMissing(keys);
             return results;
         }
 

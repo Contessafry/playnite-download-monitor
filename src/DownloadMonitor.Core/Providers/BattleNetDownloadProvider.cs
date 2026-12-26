@@ -11,10 +11,15 @@ namespace DownloadMonitor.Core
         private readonly IClock _clock;
         private readonly IGameCatalog? _catalog;
         private readonly SpeedEstimator _speed;
+        private readonly IProcessIoSampler _ioSampler;
+        private readonly IoProgressTracker _ioProgress = new IoProgressTracker();
         private readonly string? _agentDirectory;
         private readonly string _baseUrl;
         private DateTime _agentForbiddenUntil = DateTime.MinValue;
         private readonly Dictionary<string, long> _previousBytes = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, DownloadStatus> _lastLive = new Dictionary<string, DownloadStatus>(StringComparer.OrdinalIgnoreCase);
+        private long _lastWriteBytes;
+        private bool _hasWriteSample;
 
         public BattleNetDownloadProvider(
             IFileSystem fileSystem,
@@ -23,7 +28,8 @@ namespace DownloadMonitor.Core
             string? agentDirectory,
             string? baseUrl = null,
             IGameCatalog? catalog = null,
-            SpeedEstimator? speed = null)
+            SpeedEstimator? speed = null,
+            IProcessIoSampler? ioSampler = null)
         {
             _fileSystem = fileSystem;
             _http = http;
@@ -32,6 +38,7 @@ namespace DownloadMonitor.Core
             _baseUrl = string.IsNullOrWhiteSpace(baseUrl) ? "http://127.0.0.1:1120" : baseUrl!.TrimEnd('/');
             _catalog = catalog;
             _speed = speed ?? new SpeedEstimator();
+            _ioSampler = ioSampler ?? NullProcessIoSampler.Instance;
         }
 
         public StoreKind Store => StoreKind.BattleNet;
@@ -66,24 +73,28 @@ namespace DownloadMonitor.Core
             try
             {
                 var now = _clock.UtcNow;
+                var writeBytes = IoProgressFallback.SampleWrite(_ioSampler, StoreProcessNames.BattleNet);
+                var ioDelta = _hasWriteSample && writeBytes > _lastWriteBytes ? writeBytes - _lastWriteBytes : 0;
+                _lastWriteBytes = writeBytes;
+                _hasWriteSample = true;
                 if (now < _agentForbiddenUntil)
                 {
                     LastAgentForbidden = true;
-                    return PollFolderFallback(now);
+                    return PollFolderFallback(now, writeBytes, ioDelta);
                 }
 
                 var products = DiscoverProducts();
                 var agent = _http.Get(_baseUrl + "/agent", AgentHeaders(null));
                 if (agent.ConnectionFailed)
                 {
-                    return PollFolderFallback(now);
+                    return PollFolderFallback(now, writeBytes, ioDelta);
                 }
 
                 if (agent.StatusCode == 403)
                 {
                     LastAgentForbidden = true;
                     _agentForbiddenUntil = now.AddSeconds(30);
-                    return PollFolderFallback(now);
+                    return PollFolderFallback(now, writeBytes, ioDelta);
                 }
 
                 string? token = null;
@@ -110,7 +121,7 @@ namespace DownloadMonitor.Core
                     {
                         LastAgentForbidden = true;
                         _agentForbiddenUntil = now.AddSeconds(30);
-                        return PollFolderFallback(now);
+                        return PollFolderFallback(now, writeBytes, ioDelta);
                     }
 
                     if (install.StatusCode == 404 || install.ConnectionFailed)
@@ -134,7 +145,9 @@ namespace DownloadMonitor.Core
                     {
                         FillInstallDir(status, token);
                         ClassifyIdle(status);
+                        IoProgressFallback.Apply(status, _ioProgress, product, writeBytes);
                         ProgressMath.ApplySpeedAndEta(status, _speed, product, now, status.BytesPerSecond);
+                        RememberLive(status);
                         results.Add(status);
                     }
                 }
@@ -465,7 +478,17 @@ namespace DownloadMonitor.Core
             }
         }
 
-        private IReadOnlyList<DownloadStatus> PollFolderFallback(DateTime now)
+        private void RememberLive(DownloadStatus status)
+        {
+            if (status == null || string.IsNullOrWhiteSpace(status.StoreGameId))
+            {
+                return;
+            }
+
+            _lastLive[status.StoreGameId] = status.Clone();
+        }
+
+        private IReadOnlyList<DownloadStatus> PollFolderFallback(DateTime now, long writeBytes, long ioDelta)
         {
             var results = new List<DownloadStatus>();
             if (_catalog == null)
@@ -510,7 +533,8 @@ namespace DownloadMonitor.Core
                 var grew = _previousBytes.TryGetValue(key, out var previous) && metrics.TotalBytes > previous + 64 * 1024;
                 _previousBytes[key] = metrics.TotalBytes;
                 keys.Add(key);
-                if (!grew)
+                var ioMoved = ioDelta > 0 && _lastLive.ContainsKey(key);
+                if (!grew && !ioMoved)
                 {
                     continue;
                 }
@@ -538,11 +562,14 @@ namespace DownloadMonitor.Core
                     IsEstimate = true,
                     UpdatedAt = now
                 };
+                IoProgressFallback.Apply(status, _ioProgress, key, writeBytes);
                 ProgressMath.ApplySpeedAndEta(status, _speed, key, now, null);
+                RememberLive(status);
                 results.Add(status);
             }
 
             _speed.ForgetMissing(keys);
+            _ioProgress.ForgetMissing(keys);
             return results;
         }
     }

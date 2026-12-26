@@ -15,6 +15,8 @@ namespace DownloadMonitor.Core
         private readonly IFileSystem _fileSystem;
         private readonly IClock _clock;
         private readonly SpeedEstimator _speed;
+        private readonly IProcessIoSampler _ioSampler;
+        private readonly IoProgressTracker _ioProgress = new IoProgressTracker();
         private readonly string? _manifestsDirectory;
         private readonly string? _pendingDirectory;
         private readonly string? _logPath;
@@ -28,7 +30,8 @@ namespace DownloadMonitor.Core
             string? manifestsDirectory,
             string? pendingDirectory,
             string? logPath,
-            SpeedEstimator? speed = null)
+            SpeedEstimator? speed = null,
+            IProcessIoSampler? ioSampler = null)
         {
             _fileSystem = fileSystem;
             _clock = clock;
@@ -36,6 +39,7 @@ namespace DownloadMonitor.Core
             _pendingDirectory = pendingDirectory;
             _logPath = logPath;
             _speed = speed ?? new SpeedEstimator();
+            _ioSampler = ioSampler ?? NullProcessIoSampler.Instance;
         }
 
         public StoreKind Store => StoreKind.Epic;
@@ -63,6 +67,7 @@ namespace DownloadMonitor.Core
             {
                 var now = _clock.UtcNow;
                 RefreshLog(now);
+                var writeBytes = IoProgressFallback.SampleWrite(_ioSampler, StoreProcessNames.Epic);
                 var pending = ReadPending();
                 var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                 var activeKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -145,6 +150,7 @@ namespace DownloadMonitor.Core
                         IsEstimate = !progress.HasValue || stagingBytes > 0,
                         UpdatedAt = now
                     };
+                    IoProgressFallback.Apply(status, _ioProgress, item.AppName, writeBytes);
                     ProgressMath.ApplySpeedAndEta(status, _speed, item.AppName, now, _logState.BytesPerSecond);
                     results.Add(status);
                     seen.Add(item.AppName);
@@ -173,6 +179,7 @@ namespace DownloadMonitor.Core
                 }
 
                 _speed.ForgetMissing(activeKeys);
+                _ioProgress.ForgetMissing(activeKeys);
             }
             catch
             {

@@ -225,7 +225,7 @@ namespace DownloadMonitor.Plugin
                     return;
                 }
 
-                dispatcher.BeginInvoke(action, DispatcherPriority.Background);
+                dispatcher.BeginInvoke(action, DispatcherPriority.Normal);
             }
             catch (Exception ex)
             {

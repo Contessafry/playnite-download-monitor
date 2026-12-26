@@ -1,12 +1,12 @@
 --- a/Views/GameDetails.xaml
 +++ b/Views/GameDetails.xaml
-@@ -1080,6 +1080,9 @@
-                                             <!-- Play and install -->
-                                             <ButtonEx x:Name="PART_ButtonContext" MaxWidth="250" Width="{Binding ActualWidth, ElementName=TimePlayed}" Margin="0,0,10,0" Tag="Alt" />
- 
-+                                            <!-- DownloadMonitor: progress for the selected game. -->
-+                                            <ContentControl x:Name="DownloadMonitor_GameDetailsProgress"/>
-+
-                                             <!-- NowPlaying -->
-                                             <ButtonEx x:Name="ButtonNowPlaying" Style="{DynamicResource ButtonPlayStyle}" Tag="Alt" Content="{DynamicResource LOCGameRunning}"
-                                                 Width="{Binding ActualWidth, ElementName=TimePlayed}" Command="{PluginSettings Plugin=NowPlaying, Path=OpenCustomDialog}" Margin="0,0,10,0"
+@@
+-                                    <StackPanel x:Name="Buttons" Grid.Row="6" Orientation="Horizontal" HorizontalAlignment="Left" VerticalAlignment="Bottom">
++                                    <StackPanel Grid.Row="6" Orientation="Vertical" HorizontalAlignment="Left" VerticalAlignment="Bottom">
++                                        <ContentControl x:Name="DownloadMonitor_GameDetailsProgress" Margin="0,0,0,12" />
++                                        <StackPanel x:Name="Buttons" Orientation="Horizontal" HorizontalAlignment="Left" VerticalAlignment="Bottom">
+                                         <ButtonEx x:Name="PART_ButtonContext" MaxWidth="250" Width="{Binding ActualWidth, ElementName=TimePlayed}" Margin="0,0,10,0" Tag="Alt" />
+                                          ...
+-                                    </StackPanel>
++                                        </StackPanel>
++                                    </StackPanel>

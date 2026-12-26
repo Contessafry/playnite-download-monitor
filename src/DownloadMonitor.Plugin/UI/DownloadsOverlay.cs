@@ -172,7 +172,7 @@ namespace DownloadMonitor.Plugin.UI
             {
                 if (!Dispatcher.CheckAccess())
                 {
-                    Dispatcher.BeginInvoke(new Action(Refresh));
+                    Dispatcher.BeginInvoke(new Action(Refresh), System.Windows.Threading.DispatcherPriority.Normal);
                     return;
                 }
 

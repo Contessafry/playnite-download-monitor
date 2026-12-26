@@ -45,13 +45,21 @@ The badge is a bottom scrim + pill and only appears while that game is actively 
 
 ## 3. Game details — `Views/GameDetails.xaml`
 
-Insert inside `StackPanel x:Name="Buttons"` immediately after `PART_ButtonContext`:
+Do **not** insert the control inside the horizontal `Buttons` `StackPanel` — that row crushes it to button size.
+
+In `Grid.Row="6"`, wrap the original buttons in a vertical stack and place the progress card **above** them:
 
 ```xml
-<ContentControl x:Name="DownloadMonitor_GameDetailsProgress"/>
+<StackPanel Grid.Row="6" Orientation="Vertical" HorizontalAlignment="Left" VerticalAlignment="Bottom">
+    <ContentControl x:Name="DownloadMonitor_GameDetailsProgress" Margin="0,0,0,12" />
+    <StackPanel x:Name="Buttons" Orientation="Horizontal" HorizontalAlignment="Left" VerticalAlignment="Bottom">
+        <ButtonEx x:Name="PART_ButtonContext" MaxWidth="250" Width="{Binding ActualWidth, ElementName=TimePlayed}" Margin="0,0,10,0" Tag="Alt" />
+        <!-- original Buttons children stay here -->
+    </StackPanel>
+</StackPanel>
 ```
 
-The details card collapses as soon as the download completes.
+The inner `Buttons` panel no longer owns `Grid.Row="6"`. The details card collapses as soon as the download completes.
 
 ## 4. Optional standalone queue
 

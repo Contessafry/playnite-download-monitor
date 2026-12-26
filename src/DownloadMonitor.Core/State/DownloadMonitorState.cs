@@ -26,11 +26,11 @@ namespace DownloadMonitor.Core
 
         public event PropertyChangedEventHandler? PropertyChanged;
 
-        public ObservableCollection<DownloadStatus> Active { get; } = new ObservableCollection<DownloadStatus>();
+        public ObservableCollection<DownloadItemViewModel> Active { get; } = new ObservableCollection<DownloadItemViewModel>();
 
-        public ObservableCollection<DownloadStatus> Queued { get; } = new ObservableCollection<DownloadStatus>();
+        public ObservableCollection<DownloadItemViewModel> Queued { get; } = new ObservableCollection<DownloadItemViewModel>();
 
-        public ObservableCollection<DownloadStatus> All { get; } = new ObservableCollection<DownloadStatus>();
+        public ObservableCollection<DownloadItemViewModel> All { get; } = new ObservableCollection<DownloadItemViewModel>();
 
         public bool HasActive
         {
@@ -176,20 +176,61 @@ namespace DownloadMonitor.Core
             OnPropertyChanged(nameof(HasAny));
             OnPropertyChanged(nameof(ActiveCount));
             OnPropertyChanged(nameof(Primary));
+            Tick++;
+            OnPropertyChanged(nameof(Tick));
         }
+
+        public int Tick { get; private set; }
 
         public void ToggleQueue()
         {
             QueueOpen = !QueueOpen;
         }
 
-        private static void SyncCollection(ObservableCollection<DownloadStatus> target, List<DownloadStatus> source)
+        private static void SyncCollection(ObservableCollection<DownloadItemViewModel> target, List<DownloadStatus> source)
         {
-            target.Clear();
-            foreach (var item in source)
+            var remaining = new List<DownloadItemViewModel>(target);
+            for (var i = 0; i < source.Count; i++)
             {
-                target.Add(item);
+                var status = source[i];
+                var matchIndex = FindMatch(remaining, status);
+                if (matchIndex >= 0)
+                {
+                    var existing = remaining[matchIndex];
+                    remaining.RemoveAt(matchIndex);
+                    existing.Apply(status);
+                    var currentIndex = target.IndexOf(existing);
+                    if (currentIndex != i && currentIndex >= 0)
+                    {
+                        target.Move(currentIndex, i);
+                    }
+                }
+                else
+                {
+                    target.Insert(i, DownloadItemViewModel.FromStatus(status));
+                }
             }
+
+            foreach (var leftover in remaining)
+            {
+                target.Remove(leftover);
+            }
+        }
+
+        private static int FindMatch(List<DownloadItemViewModel> items, DownloadStatus status)
+        {
+            for (var i = 0; i < items.Count; i++)
+            {
+                var item = items[i];
+                if (item.Store == status.Store &&
+                    string.Equals(item.StoreGameId, status.StoreGameId, StringComparison.OrdinalIgnoreCase) &&
+                    item.PlayniteGameId == status.PlayniteGameId)
+                {
+                    return i;
+                }
+            }
+
+            return -1;
         }
 
         private void OnPropertyChanged([CallerMemberName] string? name = null)

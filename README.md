@@ -4,7 +4,7 @@ Plugin C# per **Playnite 10 Fullscreen** che mostra in tempo reale download e ag
 
 `SourceName`: `DownloadMonitor`  
 Addon Id: `DownloadMonitor_a3f8c2e1-7b94-4d6a-9c15-2e8f0b4d7a61`  
-Versione: `2.0.0`
+Versione: `2.1.0`
 
 ## Architettura
 
@@ -19,7 +19,7 @@ Flusso:
 2. `GameMatcher` associa ogni stato a un gioco Playnite: prima `Store + GameId`, poi `InstallDirectory` normalizzato.
 3. Il fallback di sistema misura crescita e mtime di `Game.InstallDirectory` per i giochi non coperti.
 4. `DownloadDeduplicator` tiene il provider dedicato e usa il fallback solo per riempire percentuale/velocità mancanti.
-5. `DownloadMonitorOrchestrator` pubblica lo snapshot su `DownloadMonitorState` ogni 2 s se c'è attività, altrimenti ogni 5 s. Il polling resta su thread di background con `SemaphoreSlim`.
+5. `DownloadMonitorOrchestrator` pubblica lo snapshot su `DownloadMonitorState` ogni 1 s. Il polling resta su thread di background con `SemaphoreSlim`.
 
 ### Active vs Queued
 
@@ -32,11 +32,11 @@ Flusso:
 
 | Store | Fonte | Percentuale |
 |---|---|---|
-| Steam | `appmanifest_*.acf` + crescita `steamapps/downloading/<appid>` / `temp/<appid>` + tail di `logs/content_log.txt` | Sì, anche se l'`.acf` non viene flushato |
-| Epic | `Manifests/*.item` + tail di `EpicGamesLauncher.log` + crescita `.egstore` / staging | Sì se log o cartella avanzano |
-| Xbox | Delivery Optimization + crescita cartella | Sì se il job è associabile o la cartella cresce |
-| Battle.net | Agent `/install/{product}`; 403 → crescita cartella dati | Sì |
-| Riot | metadata + crescita `InstallDirectory` | Stimata dalla crescita |
+| Steam | `appmanifest_*.acf` + tail di `logs/content_log.txt` (`update started` / `App update changed`) + delta `WriteTransferCount` di `steam`/`steamservice` | Sì, anche se l'`.acf` non viene flushato. I file preallocati in `downloading/<appid>` non contano come byte scaricati |
+| Epic | `Manifests/*.item` + tail di `EpicGamesLauncher.log` + crescita `.egstore` / staging + delta I/O di `EpicGamesLauncher` | Sì se log, cartella o I/O avanzano |
+| Xbox | Delivery Optimization + crescita cartella + delta I/O | Sì se il job è associabile o la cartella/I/O cresce |
+| Battle.net | Agent `/install/{product}`; 403 → crescita cartella dati + delta I/O di `Battle.net`/`Agent` | Sì |
+| Riot | metadata + crescita `InstallDirectory` + delta I/O di `RiotClientServices` | Stimata dalla crescita / I/O |
 | Sistema | crescita `InstallDirectory` | Stimata se `InstallSize` è noto |
 
 Tutte le letture usano `FileShare.ReadWrite | FileShare.Delete`. Velocità smoothed su finestra di 5 s, con fallback al rate del log store. ETA = byte rimanenti / velocità.
@@ -85,4 +85,18 @@ Senza modifica del tema il plugin si carica; All Downloads resta raggiungibile d
 dotnet test tests/DownloadMonitor.Core.Tests/DownloadMonitor.Core.Tests.csproj
 ```
 
-Coprono Steam live (`.acf` stale + cartella downloading + `content_log.txt`), filtro Active/Queued, cleanup a completamento, Epic log/staging, Battle.net 403, Xbox/Riot, I/O locked/malformed e stato thread-safe.
+Coprono Steam live (log reale `9 Kings` + `.acf` stale + delta I/O a 1 s, re-anchor `.acf`, file preallocati), filtro Active/Queued, cleanup a completamento, fallback I/O Epic/Battle.net/Riot, Xbox, I/O locked/malformed, `INotifyPropertyChanged` a ogni tick e stato thread-safe.
+
+## Solaris `Views/GameDetails.xaml`
+
+Non inserire `DownloadMonitor_GameDetailsProgress` nella `StackPanel` orizzontale `Buttons`. In `Grid.Row="6"`:
+
+```xml
+<StackPanel Grid.Row="6" Orientation="Vertical" HorizontalAlignment="Left" VerticalAlignment="Bottom">
+    <ContentControl x:Name="DownloadMonitor_GameDetailsProgress" Margin="0,0,0,12" />
+    <StackPanel x:Name="Buttons" Orientation="Horizontal" HorizontalAlignment="Left" VerticalAlignment="Bottom">
+        <ButtonEx x:Name="PART_ButtonContext" MaxWidth="250" Width="{Binding ActualWidth, ElementName=TimePlayed}" Margin="0,0,10,0" Tag="Alt" />
+        <!-- figli originali di Buttons -->
+    </StackPanel>
+</StackPanel>
+```

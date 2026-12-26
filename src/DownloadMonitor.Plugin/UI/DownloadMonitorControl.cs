@@ -78,7 +78,7 @@ namespace DownloadMonitor.Plugin.UI
 
                 if (!dispatcher.CheckAccess())
                 {
-                    dispatcher.BeginInvoke(new Action(RefreshSafe), DispatcherPriority.Background);
+                    dispatcher.BeginInvoke(new Action(RefreshSafe), DispatcherPriority.Normal);
                     return;
                 }
 
