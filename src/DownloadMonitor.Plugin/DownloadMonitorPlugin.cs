@@ -23,6 +23,11 @@ namespace DownloadMonitor.Plugin
 
         public DownloadMonitorPlugin(IPlayniteAPI playniteAPI) : base(playniteAPI)
         {
+            Settings = new DownloadMonitorSettingsRoot(
+                DownloadMonitorState.Instance,
+                OpenDownloads,
+                MarshalToUi);
+
             try
             {
                 Properties = new GenericPluginProperties
@@ -51,10 +56,12 @@ namespace DownloadMonitor.Plugin
                     }
                 });
 
+                // SettingsRoot is a path relative to the plugin instance.
+                // {PluginSettings Plugin=DownloadMonitor, Path=OpenDownloadsCommand} binds Settings.OpenDownloadsCommand.
                 AddSettingsSupport(new AddSettingsSupportArgs
                 {
                     SourceName = "DownloadMonitor",
-                    SettingsRoot = nameof(MonitorState)
+                    SettingsRoot = nameof(Settings)
                 });
             }
             catch (Exception ex)
@@ -66,6 +73,8 @@ namespace DownloadMonitor.Plugin
         public override Guid Id => PluginId;
 
         public DownloadMonitorState MonitorState => DownloadMonitorState.Instance;
+
+        public DownloadMonitorSettingsRoot Settings { get; }
 
         public override void OnApplicationStarted(OnApplicationStartedEventArgs args)
         {
@@ -131,7 +140,14 @@ namespace DownloadMonitor.Plugin
                     return null!;
                 }
 
-                switch (args.Name)
+                // Playnite passes args.Name as the suffix after SourceName_ (e.g. GameDetailsProgress).
+                var name = args.Name;
+                if (name.StartsWith("DownloadMonitor_", StringComparison.OrdinalIgnoreCase))
+                {
+                    name = name.Substring("DownloadMonitor_".Length);
+                }
+
+                switch (name)
                 {
                     case "TopBarIndicator":
                         return new TopBarIndicatorControl();
@@ -161,17 +177,7 @@ namespace DownloadMonitor.Plugin
                 {
                     Description = "Downloads",
                     MenuSection = "@Download Monitor",
-                    Action = _ =>
-                    {
-                        try
-                        {
-                            DownloadsOverlay.Show();
-                        }
-                        catch (Exception ex)
-                        {
-                            Logger.Error(ex, "Download Monitor failed to open the downloads overlay.");
-                        }
-                    }
+                    Action = _ => OpenDownloads()
                 });
             }
             catch (Exception ex)
@@ -180,6 +186,18 @@ namespace DownloadMonitor.Plugin
             }
 
             return items;
+        }
+
+        private static void OpenDownloads()
+        {
+            try
+            {
+                DownloadsOverlay.Show();
+            }
+            catch (Exception ex)
+            {
+                Logger.Error(ex, "Download Monitor failed to open the downloads overlay.");
+            }
         }
 
         private static void TryLoadResources()

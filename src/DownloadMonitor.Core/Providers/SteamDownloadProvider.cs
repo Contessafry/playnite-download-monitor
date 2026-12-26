@@ -243,19 +243,26 @@ namespace DownloadMonitor.Core
             var committing = (flags & Committing) != 0;
 
             _logState.Apps.TryGetValue(appId!, out var logApp);
-            if (logApp != null && logApp.Completed)
-            {
-                return null;
-            }
+            var updateRunningCleared = (flags & UpdateRunning) == 0 && !running;
+            var downloadBytesComplete = bytesToDownload > 0 && bytesDownloaded >= bytesToDownload;
+            var stageBytesComplete = bytesToStage <= 0 || bytesStaged >= bytesToStage;
 
-            if (fullyInstalled && !running && !paused && !updateRequired && (logApp == null || logApp.Completed || logApp.Phase == null))
+            // StateFlags == 4, Fully Installed idle, scheduler/log completion, or UpdateRunning
+            // cleared with a finished byte count: drop on this poll tick. A stale log phase
+            // must not keep a finished app alive.
+            if (flags == FullyInstalled ||
+                (fullyInstalled && !running && !paused && !updateRequired) ||
+                (logApp != null && logApp.Completed) ||
+                (updateRunningCleared && !paused && !updateRequired && downloadBytesComplete && stageBytesComplete &&
+                 (flags & FullyInstalled) != 0))
             {
-                return null;
-            }
+                if (logApp != null)
+                {
+                    logApp.Completed = true;
+                    logApp.Committing = false;
+                    logApp.Phase = DownloadPhase.Completed;
+                }
 
-            if ((flags & FullyInstalled) != 0 && !running && !paused && !updateRequired &&
-                (logApp == null || (!logApp.Completed && logApp.Phase != DownloadPhase.Downloading && logApp.Phase != DownloadPhase.Staging && logApp.Phase != DownloadPhase.Verifying && logApp.Phase != DownloadPhase.Paused)))
-            {
                 return null;
             }
 

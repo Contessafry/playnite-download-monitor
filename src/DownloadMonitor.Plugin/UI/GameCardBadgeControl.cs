@@ -17,6 +17,7 @@ namespace DownloadMonitor.Plugin.UI
             HorizontalAlignment = HorizontalAlignment.Stretch;
             VerticalAlignment = VerticalAlignment.Bottom;
             IsHitTestVisible = false;
+            Visibility = Visibility.Collapsed;
 
             _label = new TextBlock
             {
@@ -52,7 +53,7 @@ namespace DownloadMonitor.Plugin.UI
         protected override void Refresh()
         {
             var status = CurrentGameStatus();
-            if (status == null || !status.IsActivelyTransferring)
+            if (status == null || !status.IsActivelyTransferring || status.IsComplete)
             {
                 Visibility = Visibility.Collapsed;
                 return;

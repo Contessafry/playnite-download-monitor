@@ -20,8 +20,12 @@ namespace DownloadMonitor.Plugin.UI
         public GameDetailsProgressControl()
         {
             Margin = new Thickness(0);
+            HorizontalAlignment = HorizontalAlignment.Left;
+            VerticalAlignment = VerticalAlignment.Bottom;
             MinWidth = 460;
             MaxWidth = 620;
+            Height = double.NaN;
+            Visibility = Visibility.Collapsed;
             _store = new TextBlock
             {
                 FontFamily = SolarisTheme.Font,
@@ -102,21 +106,26 @@ namespace DownloadMonitor.Plugin.UI
                 Padding = new Thickness(16, 12, 16, 12),
                 BorderThickness = new Thickness(1),
                 Child = panel,
+                MinWidth = 460,
+                MaxWidth = 620,
+                HorizontalAlignment = HorizontalAlignment.Left,
                 Effect = SolarisTheme.SoftShadow()
             };
+            // Bind visuals on the inner card. Playnite owns PluginUserControl.DataContext/GameContext.
             Content = _card;
         }
 
         protected override void Refresh()
         {
             var status = CurrentGameStatus();
-            if (status == null || !status.IsActivelyTransferring)
+            if (status == null || !status.IsActivelyTransferring || status.IsComplete)
             {
                 Visibility = Visibility.Collapsed;
                 return;
             }
 
             Visibility = Visibility.Visible;
+            MinHeight = 72;
             _card.Background = SolarisTheme.PanelBrush(this);
             _card.BorderBrush = SolarisTheme.WarmBorderBrush();
             _storePill.Background = SolarisTheme.PanelAltBrush(this);

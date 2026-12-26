@@ -127,11 +127,21 @@ namespace DownloadMonitor.Core
 
         public DownloadStatus? ForGame(Guid gameId)
         {
+            return GetActiveForGame(gameId, null, null, null);
+        }
+
+        public DownloadStatus? GetActiveForGame(Guid gameId)
+        {
+            return GetActiveForGame(gameId, null, null, null);
+        }
+
+        public DownloadStatus? GetActiveForGame(Guid gameId, string? storeGameId, string? installDirectory, string? name)
+        {
             lock (_gate)
             {
                 foreach (var item in _activeSnapshot)
                 {
-                    if (item.PlayniteGameId.HasValue && item.PlayniteGameId.Value == gameId)
+                    if (MatchesGame(item, gameId, storeGameId, installDirectory, name))
                     {
                         return item.Clone();
                     }
@@ -144,7 +154,7 @@ namespace DownloadMonitor.Core
         public void Replace(IReadOnlyList<DownloadStatus> items)
         {
             var next = (items ?? Array.Empty<DownloadStatus>())
-                .Where(item => item != null && item.IsActivePhase)
+                .Where(item => item != null && item.IsActivePhase && !item.IsComplete)
                 .Select(item => item.Clone())
                 .OrderByDescending(item => item.IsActivelyTransferring)
                 .ThenByDescending(item => item.Phase == DownloadPhase.Downloading)
@@ -175,12 +185,24 @@ namespace DownloadMonitor.Core
             OnPropertyChanged(nameof(HasActive));
             OnPropertyChanged(nameof(HasAny));
             OnPropertyChanged(nameof(ActiveCount));
+            OnPropertyChanged(nameof(TotalCount));
             OnPropertyChanged(nameof(Primary));
             Tick++;
             OnPropertyChanged(nameof(Tick));
         }
 
         public int Tick { get; private set; }
+
+        public int TotalCount
+        {
+            get
+            {
+                lock (_gate)
+                {
+                    return _snapshot.Count;
+                }
+            }
+        }
 
         public void ToggleQueue()
         {
@@ -215,6 +237,28 @@ namespace DownloadMonitor.Core
             {
                 target.Remove(leftover);
             }
+        }
+
+        private static bool MatchesGame(DownloadStatus item, Guid gameId, string? storeGameId, string? installDirectory, string? name)
+        {
+            if (item.PlayniteGameId.HasValue && item.PlayniteGameId.Value == gameId)
+            {
+                return true;
+            }
+
+            if (!string.IsNullOrWhiteSpace(storeGameId) &&
+                string.Equals(item.StoreGameId, storeGameId, StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+
+            if (PathNormalizer.EqualsNormalized(item.InstallDirectory, installDirectory))
+            {
+                return true;
+            }
+
+            return !string.IsNullOrWhiteSpace(name) &&
+                   string.Equals(item.Name, name, StringComparison.OrdinalIgnoreCase);
         }
 
         private static int FindMatch(List<DownloadItemViewModel> items, DownloadStatus status)

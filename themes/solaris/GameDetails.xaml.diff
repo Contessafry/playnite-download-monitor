@@ -1,12 +1,18 @@
 --- a/Views/GameDetails.xaml
 +++ b/Views/GameDetails.xaml
-@@
--                                    <StackPanel x:Name="Buttons" Grid.Row="6" Orientation="Horizontal" HorizontalAlignment="Left" VerticalAlignment="Bottom">
-+                                    <StackPanel Grid.Row="6" Orientation="Vertical" HorizontalAlignment="Left" VerticalAlignment="Bottom">
-+                                        <ContentControl x:Name="DownloadMonitor_GameDetailsProgress" Margin="0,0,0,12" />
-+                                        <StackPanel x:Name="Buttons" Orientation="Horizontal" HorizontalAlignment="Left" VerticalAlignment="Bottom">
-                                         <ButtonEx x:Name="PART_ButtonContext" MaxWidth="250" Width="{Binding ActualWidth, ElementName=TimePlayed}" Margin="0,0,10,0" Tag="Alt" />
-                                          ...
--                                    </StackPanel>
+@@ -1076,7 +1076,10 @@
+                                         </Grid>
+ 
+                                         <!-- Buttons -->
+-                                        <StackPanel x:Name="Buttons" Grid.Row="6" Orientation="Horizontal" HorizontalAlignment="Left" VerticalAlignment="Bottom">
++                                        <StackPanel Grid.Row="6" Orientation="Vertical" HorizontalAlignment="Left" VerticalAlignment="Bottom">
++                                            <ContentControl x:Name="DownloadMonitor_GameDetailsProgress" HorizontalAlignment="Left" Margin="0,0,0,12" />
++                                            <StackPanel x:Name="Buttons" Orientation="Horizontal" HorizontalAlignment="Left" VerticalAlignment="Bottom">
+                                             <!-- Play and install -->
+                                             <ButtonEx x:Name="PART_ButtonContext" MaxWidth="250" Width="{Binding ActualWidth, ElementName=TimePlayed}" Margin="0,0,10,0" Tag="Alt" />
+@@ -1154,6 +1157,7 @@
+                                             <!-- Description -->
+                                             <CheckBoxEx x:Name="ToggleDescription" Content="&#xe971;" Style="{StaticResource CheckBoxButton}" Tag="Alt" />
+                                         </StackPanel>
 +                                        </StackPanel>
-+                                    </StackPanel>
+                                     </Grid>

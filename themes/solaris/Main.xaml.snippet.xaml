@@ -1,8 +1,16 @@
 <!--
   Solaris 1.3.12 — Views/Main.xaml
-  Insert immediately after the GameClosing StackPanel (after line 4143)
-  and before the IconTopBar StackPanel.
-  TopBarIndicator must ignore GameContext: in Fullscreen it is the selected game.
-  Focusable=True lets the controller A button open All Downloads.
+  PRIMARY: always-visible Downloads icon in the left TopBar button stack,
+  immediately after ButtonSupportedPlugins / ButtonStatistics / PART_ButtonNotifications
+  (around line 4075). Uses Solaris native ButtonIconStyle + Tag="TopBar".
+  Reachable with D-pad Up then A even when 0 downloads are active or only queued items exist.
+-->
+<!-- Button: Downloads (Download Monitor) -->
+<ButtonEx x:Name="ButtonDownloadMonitor" Content="&#xe896;" Style="{DynamicResource ButtonIconStyle}" Tag="TopBar"
+    Command="{PluginSettings Plugin=DownloadMonitor, Path=OpenDownloadsCommand}" VerticalAlignment="Center" />
+
+<!--
+  OPTIONAL: live progress pill in the center TopBar, after GameClosing (after line 4143).
+  Collapses when idle. Click / controller A still opens All Downloads while a transfer is running.
 -->
 <ContentControl x:Name="DownloadMonitor_TopBarIndicator" Focusable="True"/>

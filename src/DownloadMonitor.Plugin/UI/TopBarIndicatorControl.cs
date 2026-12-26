@@ -90,13 +90,15 @@ namespace DownloadMonitor.Plugin.UI
         protected override void Refresh()
         {
             ApplyTheme();
-            if (!State.HasActive || State.Primary == null)
+            if (!State.HasActive || State.Primary == null || State.Primary.IsComplete)
             {
                 Visibility = Visibility.Collapsed;
+                Focusable = false;
                 return;
             }
 
             Visibility = Visibility.Visible;
+            Focusable = true;
             var primary = State.Primary;
             _icon.Text = SolarisTheme.PhaseGlyph(primary);
             _name.Text = State.ActiveCount > 1

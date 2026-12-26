@@ -87,7 +87,8 @@ namespace DownloadMonitor.Core
             {
                 ApplyFlags(app, stateMatch.Groups[1].Value);
             }
-            else if (ContainsAny(lower, "fully installed") && !ContainsAny(lower, "update required", "downloading", "staging", "update running"))
+            else if (ContainsAny(lower, "scheduler finished") ||
+                     (ContainsAny(lower, "fully installed") && !ContainsAny(lower, "update required", "downloading", "staging", "update running")))
             {
                 MarkCompleted(app);
             }

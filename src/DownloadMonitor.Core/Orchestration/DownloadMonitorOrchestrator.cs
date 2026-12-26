@@ -56,7 +56,7 @@ namespace DownloadMonitor.Core
 
                 foreach (var status in polled)
                 {
-                    if (status == null || status.Phase == DownloadPhase.Completed || status.Phase == DownloadPhase.Failed)
+                    if (status == null || status.IsComplete)
                     {
                         continue;
                     }
@@ -90,12 +90,19 @@ namespace DownloadMonitor.Core
                 fallback = Array.Empty<DownloadStatus>();
             }
 
+            var liveFallback = new List<DownloadStatus>();
             foreach (var status in fallback)
             {
+                if (status == null || status.IsComplete)
+                {
+                    continue;
+                }
+
                 _matcher.Apply(status, games);
+                liveFallback.Add(status);
             }
 
-            return DownloadDeduplicator.Merge(dedicated, fallback);
+            return DownloadDeduplicator.Merge(dedicated, liveFallback);
         }
 
         public void Publish(IReadOnlyList<DownloadStatus> snapshot)

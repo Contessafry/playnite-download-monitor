@@ -160,14 +160,31 @@ namespace DownloadMonitor.Core
         }
 
         /// <summary>
+        /// True when the transfer has finished: completed/failed phase, 100% progress,
+        /// or downloaded bytes have reached a known total.
+        /// </summary>
+        public bool IsComplete
+        {
+            get
+            {
+                if (Phase == DownloadPhase.Completed || Phase == DownloadPhase.Failed)
+                {
+                    return true;
+                }
+
+                return Progress.HasValue && Progress.Value >= 1d;
+            }
+        }
+
+        /// <summary>
         /// True when bytes are moving or the store reports an in-flight download/stage/verify.
-        /// Queued items sitting at 0% with 0 B/s are excluded.
+        /// Queued items sitting at 0% with 0 B/s are excluded. Finished transfers are excluded.
         /// </summary>
         public bool IsActivelyTransferring
         {
             get
             {
-                if (Phase == DownloadPhase.Completed || Phase == DownloadPhase.Failed ||
+                if (IsComplete ||
                     Phase == DownloadPhase.Queued || Phase == DownloadPhase.Paused)
                 {
                     return false;

@@ -1,0 +1,6 @@
+<!--
+  Optional — themes that override MainMenu's button stack.
+  Command stays executable with 0 active downloads.
+-->
+<ButtonEx Content="Downloads"
+    Command="{PluginSettings Plugin=DownloadMonitor, Path=OpenDownloadsCommand}" />
