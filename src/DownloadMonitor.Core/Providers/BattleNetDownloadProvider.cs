@@ -9,21 +9,36 @@ namespace DownloadMonitor.Core
         private readonly IFileSystem _fileSystem;
         private readonly IHttpGetClient _http;
         private readonly IClock _clock;
+        private readonly IGameCatalog? _catalog;
+        private readonly SpeedEstimator _speed;
+        private readonly IProcessIoSampler _ioSampler;
+        private readonly IoProgressTracker _ioProgress = new IoProgressTracker();
         private readonly string? _agentDirectory;
         private readonly string _baseUrl;
+        private DateTime _agentForbiddenUntil = DateTime.MinValue;
+        private readonly Dictionary<string, long> _previousBytes = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, DownloadStatus> _lastLive = new Dictionary<string, DownloadStatus>(StringComparer.OrdinalIgnoreCase);
+        private long _lastWriteBytes;
+        private bool _hasWriteSample;
 
         public BattleNetDownloadProvider(
             IFileSystem fileSystem,
             IHttpGetClient http,
             IClock clock,
             string? agentDirectory,
-            string? baseUrl = null)
+            string? baseUrl = null,
+            IGameCatalog? catalog = null,
+            SpeedEstimator? speed = null,
+            IProcessIoSampler? ioSampler = null)
         {
             _fileSystem = fileSystem;
             _http = http;
             _clock = clock;
             _agentDirectory = agentDirectory;
             _baseUrl = string.IsNullOrWhiteSpace(baseUrl) ? "http://127.0.0.1:1120" : baseUrl!.TrimEnd('/');
+            _catalog = catalog;
+            _speed = speed ?? new SpeedEstimator();
+            _ioSampler = ioSampler ?? NullProcessIoSampler.Instance;
         }
 
         public StoreKind Store => StoreKind.BattleNet;
@@ -57,17 +72,29 @@ namespace DownloadMonitor.Core
             var results = new List<DownloadStatus>();
             try
             {
+                var now = _clock.UtcNow;
+                var writeBytes = IoProgressFallback.SampleWrite(_ioSampler, StoreProcessNames.BattleNet);
+                var ioDelta = _hasWriteSample && writeBytes > _lastWriteBytes ? writeBytes - _lastWriteBytes : 0;
+                _lastWriteBytes = writeBytes;
+                _hasWriteSample = true;
+                if (now < _agentForbiddenUntil)
+                {
+                    LastAgentForbidden = true;
+                    return PollFolderFallback(now, writeBytes, ioDelta);
+                }
+
                 var products = DiscoverProducts();
                 var agent = _http.Get(_baseUrl + "/agent", AgentHeaders(null));
                 if (agent.ConnectionFailed)
                 {
-                    return results;
+                    return PollFolderFallback(now, writeBytes, ioDelta);
                 }
 
                 if (agent.StatusCode == 403)
                 {
                     LastAgentForbidden = true;
-                    return results;
+                    _agentForbiddenUntil = now.AddSeconds(30);
+                    return PollFolderFallback(now, writeBytes, ioDelta);
                 }
 
                 string? token = null;
@@ -87,14 +114,14 @@ namespace DownloadMonitor.Core
                     products.AddRange(ReadGameList(token));
                 }
 
-                var now = _clock.UtcNow;
                 foreach (var product in products)
                 {
                     var install = _http.Get(_baseUrl + "/install/" + Uri.EscapeDataString(product), AgentHeaders(token));
                     if (install.StatusCode == 403)
                     {
                         LastAgentForbidden = true;
-                        return new List<DownloadStatus>();
+                        _agentForbiddenUntil = now.AddSeconds(30);
+                        return PollFolderFallback(now, writeBytes, ioDelta);
                     }
 
                     if (install.StatusCode == 404 || install.ConnectionFailed)
@@ -117,6 +144,10 @@ namespace DownloadMonitor.Core
                     if (status != null)
                     {
                         FillInstallDir(status, token);
+                        ClassifyIdle(status);
+                        IoProgressFallback.Apply(status, _ioProgress, product, writeBytes);
+                        ProgressMath.ApplySpeedAndEta(status, _speed, product, now, status.BytesPerSecond);
+                        RememberLive(status);
                         results.Add(status);
                     }
                 }
@@ -147,13 +178,23 @@ namespace DownloadMonitor.Core
                 var total = JsonHelp.SumNumberArray(root, "download_total");
                 var remaining = JsonHelp.GetInt64(root, "download_remaining");
 
+                var phase = paused ? DownloadPhase.Paused : DownloadPhase.Downloading;
+                var idle = !paused &&
+                           (!progress.HasValue || progress.Value <= 0) &&
+                           (!rate.HasValue || rate.Value <= 0) &&
+                           current <= 0;
+                if (idle)
+                {
+                    phase = DownloadPhase.Queued;
+                }
+
                 return new DownloadStatus
                 {
                     Store = StoreKind.BattleNet,
                     StoreGameId = product,
                     Name = product,
                     Kind = installed ? DownloadKind.Update : DownloadKind.Install,
-                    Phase = paused ? DownloadPhase.Paused : DownloadPhase.Downloading,
+                    Phase = phase,
                     Progress = progress.HasValue ? Clamp01(progress.Value) : (double?)null,
                     BytesDone = current > 0 ? current : (long?)null,
                     BytesTotal = total > 0 ? total : remaining,
@@ -418,17 +459,118 @@ namespace DownloadMonitor.Core
 
         private static double Clamp01(double value)
         {
-            if (value < 0)
+            return ProgressMath.Clamp01(value);
+        }
+
+        private static void ClassifyIdle(DownloadStatus status)
+        {
+            if (status.Phase == DownloadPhase.Paused)
             {
-                return 0;
+                return;
             }
 
-            if (value > 1)
+            var idle = (!status.Progress.HasValue || status.Progress.Value <= 0) &&
+                       (!status.BytesPerSecond.HasValue || status.BytesPerSecond.Value <= 0) &&
+                       (!status.BytesDone.HasValue || status.BytesDone.Value <= 0);
+            if (idle)
             {
-                return 1;
+                status.Phase = DownloadPhase.Queued;
+            }
+        }
+
+        private void RememberLive(DownloadStatus status)
+        {
+            if (status == null || string.IsNullOrWhiteSpace(status.StoreGameId))
+            {
+                return;
             }
 
-            return value;
+            _lastLive[status.StoreGameId] = status.Clone();
+        }
+
+        private IReadOnlyList<DownloadStatus> PollFolderFallback(DateTime now, long writeBytes, long ioDelta)
+        {
+            var results = new List<DownloadStatus>();
+            if (_catalog == null)
+            {
+                return results;
+            }
+
+            IReadOnlyList<GameMatchInput> games;
+            try
+            {
+                games = _catalog.GetGames() ?? Array.Empty<GameMatchInput>();
+            }
+            catch
+            {
+                return results;
+            }
+
+            var keys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var game in games)
+            {
+                if (game.Store != StoreKind.BattleNet || string.IsNullOrWhiteSpace(game.InstallDirectory))
+                {
+                    continue;
+                }
+
+                DirectoryMetrics metrics;
+                try
+                {
+                    metrics = _fileSystem.GetDirectoryMetrics(game.InstallDirectory);
+                }
+                catch
+                {
+                    continue;
+                }
+
+                if (!metrics.Exists)
+                {
+                    continue;
+                }
+
+                var key = string.IsNullOrWhiteSpace(game.StoreGameId) ? game.PlayniteGameId.ToString("N") : game.StoreGameId;
+                var grew = _previousBytes.TryGetValue(key, out var previous) && metrics.TotalBytes > previous + 64 * 1024;
+                _previousBytes[key] = metrics.TotalBytes;
+                keys.Add(key);
+                var ioMoved = ioDelta > 0 && _lastLive.ContainsKey(key);
+                if (!grew && !ioMoved)
+                {
+                    continue;
+                }
+
+                double? progress = null;
+                long? total = null;
+                if (game.InstallSize.HasValue && game.InstallSize.Value > 0)
+                {
+                    total = (long)Math.Min(game.InstallSize.Value, (ulong)long.MaxValue);
+                    progress = Math.Min(1d, (double)metrics.TotalBytes / game.InstallSize.Value);
+                }
+
+                var status = new DownloadStatus
+                {
+                    Store = StoreKind.BattleNet,
+                    StoreGameId = game.StoreGameId,
+                    PlayniteGameId = game.PlayniteGameId,
+                    Name = game.Name,
+                    InstallDirectory = game.InstallDirectory,
+                    Kind = game.IsInstalled ? DownloadKind.Update : DownloadKind.Install,
+                    Phase = DownloadPhase.Downloading,
+                    Progress = progress,
+                    BytesDone = metrics.TotalBytes,
+                    BytesTotal = total,
+                    IsEstimate = true,
+                    UpdatedAt = now
+                };
+                IoProgressFallback.Apply(status, _ioProgress, key, writeBytes);
+                ProgressMath.ApplySpeedAndEta(status, _speed, key, now, null);
+                RememberLive(status);
+                results.Add(status);
+            }
+
+            _speed.ForgetMissing(keys);
+            _ioProgress.ForgetMissing(keys);
+            return results;
         }
     }
 }

@@ -20,7 +20,14 @@ namespace DownloadMonitor.Plugin.Host
             var games = new List<GameMatchInput>();
             try
             {
-                foreach (Game game in _api.Database.Games)
+                var database = _api?.Database;
+                var collection = database?.Games;
+                if (collection == null)
+                {
+                    return games;
+                }
+
+                foreach (Game game in collection)
                 {
                     if (game == null)
                     {

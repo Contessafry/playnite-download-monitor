@@ -84,18 +84,6 @@ namespace DownloadMonitor.Core
                 var recentWrite = metrics.LastWriteUtc != DateTime.MinValue && now - metrics.LastWriteUtc <= _recentWriteWindow;
                 var incomplete = game.InstallSize.HasValue && game.InstallSize.Value > 0 && (ulong)Math.Max(metrics.TotalBytes, 0) < game.InstallSize.Value;
                 var firstSeenRecent = !previous.HasValue && recentWrite && (!game.IsInstalled || incomplete);
-                var stillActive = previous.HasValue && previous.ActiveUntil > now && (grew || recentWrite || (ioHint.HasValue && ioHint.Value > 0));
-
-                var active = grew || firstSeenRecent || stillActive;
-                var activeUntil = active ? now.AddSeconds(12) : DateTime.MinValue;
-                _samples[key] = new Sample(metrics.TotalBytes, metrics.LastWriteUtc, activeUntil, true);
-                var speed = _speed.Update(game.PlayniteGameId.ToString("N"), metrics.TotalBytes, now) ?? ioHint;
-                activeKeys.Add(game.PlayniteGameId.ToString("N"));
-
-                if (!active)
-                {
-                    continue;
-                }
 
                 double? progress = null;
                 long? total = null;
@@ -103,6 +91,19 @@ namespace DownloadMonitor.Core
                 {
                     total = (long)Math.Min(game.InstallSize.Value, (ulong)long.MaxValue);
                     progress = Math.Min(1d, (double)metrics.TotalBytes / game.InstallSize.Value);
+                }
+
+                // No hold timer: a finished folder (100% or installed and idle) drops immediately.
+                var finished = (progress.HasValue && progress.Value >= 1d) ||
+                               (game.IsInstalled && !grew && !incomplete);
+                var active = !finished && (grew || firstSeenRecent);
+                _samples[key] = new Sample(metrics.TotalBytes, metrics.LastWriteUtc, DateTime.MinValue, true);
+                var speed = _speed.Update(game.PlayniteGameId.ToString("N"), metrics.TotalBytes, now) ?? ioHint;
+                activeKeys.Add(game.PlayniteGameId.ToString("N"));
+
+                if (!active)
+                {
+                    continue;
                 }
 
                 var status = new DownloadStatus
@@ -118,6 +119,7 @@ namespace DownloadMonitor.Core
                     BytesDone = metrics.TotalBytes,
                     BytesTotal = total,
                     BytesPerSecond = speed,
+                    EtaSeconds = SpeedEstimator.ComputeEtaSeconds(metrics.TotalBytes, total, speed),
                     IsEstimate = true,
                     UpdatedAt = now
                 };

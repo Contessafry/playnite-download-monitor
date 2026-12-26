@@ -21,11 +21,12 @@ namespace DownloadMonitor.Core
         {
             _ownedHttp = ownedHttp;
             State = state;
-            var steam = new SteamDownloadProvider(fileSystem, clock, paths.SteamRoot);
-            var epic = new EpicDownloadProvider(fileSystem, clock, paths.EpicManifestsDirectory, paths.EpicPendingDirectory, paths.EpicLogPath);
-            var xbox = new XboxDownloadProvider(fileSystem, clock, deliveryOptimization, catalog, paths.XboxGamesDirectory);
-            var battleNet = new BattleNetDownloadProvider(fileSystem, http, clock, paths.BattleNetAgentDirectory, paths.BattleNetAgentBaseUrl);
-            var riot = new RiotDownloadProvider(fileSystem, paths.RiotInstallsJson, paths.RiotMetadataDirectory);
+            var ioSampler = WindowsProcessIoSampler.Instance;
+            var steam = new SteamDownloadProvider(fileSystem, clock, paths.SteamRoot, ioSampler: ioSampler);
+            var epic = new EpicDownloadProvider(fileSystem, clock, paths.EpicManifestsDirectory, paths.EpicPendingDirectory, paths.EpicLogPath, ioSampler: ioSampler);
+            var xbox = new XboxDownloadProvider(fileSystem, clock, deliveryOptimization, catalog, paths.XboxGamesDirectory, ioSampler: ioSampler);
+            var battleNet = new BattleNetDownloadProvider(fileSystem, http, clock, paths.BattleNetAgentDirectory, paths.BattleNetAgentBaseUrl, catalog, ioSampler: ioSampler);
+            var riot = new RiotDownloadProvider(fileSystem, clock, paths.RiotInstallsJson, paths.RiotMetadataDirectory, ioSampler: ioSampler);
             Riot = riot;
             Fallback = new SystemFallbackProvider(fileSystem, clock, catalog, activity);
             Orchestrator = new DownloadMonitorOrchestrator(

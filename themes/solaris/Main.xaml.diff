@@ -1,11 +1,23 @@
 --- a/Views/Main.xaml
 +++ b/Views/Main.xaml
-@@ -4142,6 +4142,9 @@
+@@ -4071,6 +4071,11 @@
+                                             <ButtonEx x:Name="ButtonSupportedPlugins" Content="&#xea86;" Style="{DynamicResource ButtonIconStyle}" Tag="TopBar"
+                                                 Command="{PluginSettings Plugin=ThemeOptions, Path=OpenWindow[SupportedPluginsStyle]}" VerticalAlignment="Center"
+                                                 Visibility="{PluginSettings Plugin=ThemeOptions, Path=Options[TO_TopBarPlugins]}" />
+ 
++                                            <!-- Button: Downloads (Download Monitor) -->
++                                            <ButtonEx x:Name="ButtonDownloadMonitor" Content="&#xe896;" Style="{DynamicResource ButtonIconStyle}" Tag="TopBar"
++                                                Command="{PluginSettings Plugin=DownloadMonitor, Path=OpenDownloadsCommand}" VerticalAlignment="Center" />
++
+                                             <!-- Button: Statistics -->
+                                             <ButtonEx x:Name="ButtonStatistics" Style="{DynamicResource ButtonIconStyle}" Tag="TopBar"
+                                                 Command="{PluginSettings Plugin=ThemeOptions, Path=OpenWindow[StatisticsWindowStyle]}" VerticalAlignment="Center" Visibility="Collapsed">
+@@ -4142,6 +4147,9 @@
                                                  </StackPanel>
                                              </StackPanel>
  
 +                                            <!-- DownloadMonitor: live store downloads/updates. GameContext is the selected game; the control reads global state. -->
-+                                            <ContentControl x:Name="DownloadMonitor_TopBarIndicator" Focusable="False"/>
++                                            <ContentControl x:Name="DownloadMonitor_TopBarIndicator" Focusable="True"/>
 +
                                              <!-- Icons -->
                                              <StackPanel x:Name="IconTopBar" Orientation="Horizontal" HorizontalAlignment="Center" Visibility="Collapsed">

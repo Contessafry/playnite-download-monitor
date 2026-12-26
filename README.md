@@ -1,37 +1,45 @@
 # Playnite Download Monitor
 
-Plugin C# per **Playnite 10 Fullscreen** che mostra in tempo reale download e aggiornamenti dei giochi. La v1 è pensata per un'integrazione pulita con **Solaris 1.3.12** (`And360red/Solaris`).
+Plugin C# per **Playnite 10 Fullscreen** che mostra in tempo reale download e aggiornamenti dei giochi. La v2 è pensata per **Solaris 1.3.12** (`And360red/Solaris`) a 4K @ 300% DPI.
 
 `SourceName`: `DownloadMonitor`  
-Addon Id: `DownloadMonitor_a3f8c2e1-7b94-4d6a-9c15-2e8f0b4d7a61`
+Addon Id: `DownloadMonitor_a3f8c2e1-7b94-4d6a-9c15-2e8f0b4d7a61`  
+Versione: `2.2.0`
 
 ## Architettura
 
 Due assembly:
 
 - `src/DownloadMonitor.Core` (`net462;net8.0`): modelli, parser, provider, matcher, stato e polling. Nessuna dipendenza da Playnite o WPF. I test girano su Linux con `dotnet test`.
-- `src/DownloadMonitor.Plugin` (`net462`, WPF): `GenericPlugin`, catalogo Playnite, fallback Windows (Delivery Optimization e I/O processi) e i quattro controlli tema.
+- `src/DownloadMonitor.Plugin` (`net462`, WPF): `GenericPlugin`, catalogo Playnite, fallback Windows e i controlli tema Solaris.
 
 Flusso:
 
 1. I provider dedicati leggono i file locali degli store (e, per Battle.net, l'Agent HTTP su `127.0.0.1:1120`).
 2. `GameMatcher` associa ogni stato a un gioco Playnite: prima `Store + GameId`, poi `InstallDirectory` normalizzato.
-3. Il fallback di sistema misura crescita e mtime di `Game.InstallDirectory` per i giochi non coperti. Marca `IsEstimate = true` e calcola la percentuale solo se `InstallSize` è noto.
-4. `DownloadDeduplicator` tiene il provider dedicato e usa il fallback solo per riempire percentuale/velocità mancanti (Epic, Xbox, Riot).
-5. `DownloadMonitorOrchestrator` pubblica lo snapshot su `DownloadMonitorState` ogni 2 s se c'è attività, altrimenti ogni 5 s.
+3. Il fallback di sistema misura crescita e mtime di `Game.InstallDirectory` per i giochi non coperti.
+4. `DownloadDeduplicator` tiene il provider dedicato e usa il fallback solo per riempire percentuale/velocità mancanti.
+5. `DownloadMonitorOrchestrator` pubblica lo snapshot su `DownloadMonitorState` ogni 1 s. Il polling resta su thread di background con `SemaphoreSlim`.
 
-Provider v1:
+### Active vs Queued
+
+- **Active** (`IsActivelyTransferring`): download, update, staging, verifica in corso.
+- **Queued / Paused**: elementi in coda o in pausa, anche a 0% e 0 B/s.
+
+`TopBarIndicator`, `GameCardBadge` e `GameDetailsProgress` mostrano solo gli Active. Il menu **All Downloads** mostra entrambe le sezioni. A 100%, `StateFlags == 4`, `scheduler finished` o completamento lo stato sparisce nello stesso tick da card, dettagli e top bar, senza hold.
+
+### Provider v2
 
 | Store | Fonte | Percentuale |
 |---|---|---|
-| Steam | `libraryfolders.vdf` + `appmanifest_*.acf`, `StateFlags`, `BytesDownloaded`/`BytesToDownload`, staging | Sì |
-| Epic | `Manifests/*.item`, `Manifests/Pending/`, coda `LogBuildPatchServices` | No dai file noti; `IsEstimate`, fallback per crescita cartella |
-| Xbox | struttura provider + `Get-DeliveryOptimizationStatus` se il job è associabile | Solo se FileId/URL contiene il PFN; altrimenti fallback |
-| Battle.net | `.build.info` / `product.db` + Agent `/install/{product}` | Sì se l'Agent risponde; 403/connessione rifiutata → fallback |
-| Riot | `RiotClientInstalls.json` + `Metadata/*.yaml` | Nessuna in v1 (niente password del lockfile); fallback |
-| Sistema | crescita `InstallDirectory` + I/O processi launcher | Stimata se `InstallSize` è noto |
+| Steam | `appmanifest_*.acf` + tail di `logs/content_log.txt` (`update started` / `App update changed`) + delta `WriteTransferCount` di `steam`/`steamservice` | Sì, anche se l'`.acf` non viene flushato. I file preallocati in `downloading/<appid>` non contano come byte scaricati |
+| Epic | `Manifests/*.item` + tail di `EpicGamesLauncher.log` + crescita `.egstore` / staging + delta I/O di `EpicGamesLauncher` | Sì se log, cartella o I/O avanzano |
+| Xbox | Delivery Optimization + crescita cartella + delta I/O | Sì se il job è associabile o la cartella/I/O cresce |
+| Battle.net | Agent `/install/{product}`; 403 → crescita cartella dati + delta I/O di `Battle.net`/`Agent` | Sì |
+| Riot | metadata + crescita `InstallDirectory` + delta I/O di `RiotClientServices` | Stimata dalla crescita / I/O |
+| Sistema | crescita `InstallDirectory` | Stimata se `InstallSize` è noto |
 
-I provider non devono far cadere Playnite se lo store non è installato.
+Tutte le letture usano `FileShare.ReadWrite | FileShare.Delete`. Velocità smoothed su finestra di 5 s, con fallback al rate del log store. ETA = byte rimanenti / velocità.
 
 ## Controlli tema
 
@@ -39,18 +47,24 @@ I provider non devono far cadere Playnite se lo store non è installato.
 
 | Nome nel tema | Contesto | Comportamento |
 |---|---|---|
-| `DownloadMonitor_TopBarIndicator` | legge lo stato globale, **ignora** `GameContext` | Nome, %, velocità, INSTALL/UPDATE. Click apre la coda. Nascosto se `!HasActive`. |
-| `DownloadMonitor_Queue` | globale | Elenco dei download attivi. |
-| `DownloadMonitor_GameCardBadge` | `GameContext.Id` | Badge compatto sulla card. |
-| `DownloadMonitor_GameDetailsProgress` | `GameContext.Id` | Stato, barra, byte, velocità. |
+| `DownloadMonitor_TopBarIndicator` | stato globale, **ignora** `GameContext` | Pill Solaris, titolo o `+N`, barra, `%`, `MB/s`. Click / A apre All Downloads. Nascosto se non c'è un Active. |
+| `DownloadMonitor_Queue` | globale | Active + Queued / Paused. |
+| `DownloadMonitor_GameCardBadge` | `GameContext.Id` | Scrim + pill in basso sulla cover, solo se Active. `GameContextChanged` e `Loaded` rileggono lo snapshot live. |
+| `DownloadMonitor_GameDetailsProgress` | `GameContext.Id` | Card con store, stato, barra, byte, velocità, ETA. Stesso refresh live di GameContext. |
 
-In Fullscreen la top bar riceve come `GameContext` il gioco **selezionato**, non quello in download.
+Menu principale Playnite Desktop: **Downloads**.
 
-Binding opzionale: `{PluginSettings Plugin=DownloadMonitor, Path=HasActive}`.
+Fullscreen Solaris: pulsante TopBar sempre visibile con `{PluginSettings Plugin=DownloadMonitor, Path=OpenDownloadsCommand}`.
+
+Binding tema (`AddSettingsSupport`, `SettingsRoot = "Settings"`):
+
+- `{PluginSettings Plugin=DownloadMonitor, Path=OpenDownloadsCommand}`
+- `{PluginSettings Plugin=DownloadMonitor, Path=HasActive}`
+- `{PluginSettings Plugin=DownloadMonitor, Path=HasActiveDownloads}`
+- `{PluginSettings Plugin=DownloadMonitor, Path=ActiveDownloadCount}`
+- `{PluginSettings Plugin=DownloadMonitor, Path=TotalDownloadCount}`
 
 ## Build e pacchetto `.pext`
-
-Requisiti: .NET SDK 8. Su Linux servono `EnableWindowsTargeting` e `Microsoft.NETFramework.ReferenceAssemblies` (già nel progetto). La UI è in C# puro, senza file XAML compilati.
 
 ```bash
 dotnet test tests/DownloadMonitor.Core.Tests/DownloadMonitor.Core.Tests.csproj
@@ -65,39 +79,13 @@ dotnet test tests\DownloadMonitor.Core.Tests\DownloadMonitor.Core.Tests.csproj
 .\scripts\package-pext.ps1
 ```
 
-Lo script produce `artifacts/DownloadMonitor.pext` (zip di DLL, `extension.yaml`, `icon.png`). `Playnite.SDK.dll` non viene incluso.
-
 ## Installazione su Playnite 10 Fullscreen
 
 1. Chiudere Playnite.
-2. Copiare `DownloadMonitor.pext` in Playnite oppure usare **Add-ons → Install from file**.
-3. Avviare Playnite Fullscreen con un tema che dichiara i `ContentControl` del plugin.
-4. Integrare Solaris come descritto in [`themes/solaris/README.md`](themes/solaris/README.md).
+2. Installare `DownloadMonitor.pext`.
+3. Integrare Solaris come descritto in [`themes/solaris/README.md`](themes/solaris/README.md).
 
-Senza modifica del tema il plugin si carica ma non mostra UI: Playnite inietta i controlli solo nei placeholder nominati `DownloadMonitor_*`.
-
-## Integrazione Solaris e altri temi
-
-I tre punti di Solaris 1.3.12, con snippet e diff unificati, sono in `themes/solaris/`:
-
-- `Views/Main.xaml` — indicatore subito dopo `PART_ElemProgressIndicator` / `GameClosing`
-- `DerivedStyles/ListGameItemTemplate.xaml` — badge dentro `Grid Content` (**non** `ListGameItemStyle.xaml`)
-- `Views/GameDetails.xaml` — barra in `StackPanel Buttons`
-
-Per un altro tema bastano gli stessi nomi `DownloadMonitor_*`.
-
-## Verifica ancora necessaria su Windows (`DESKTOP-OCF3FG2`)
-
-Questi punti non si possono chiudere su Linux:
-
-- Caricamento del `.pext` in Playnite 10 Fullscreen e iniezione dei quattro controlli.
-- Layout Solaris: top bar che si nasconde in layout orizzontale; badge card sotto titolo / Now Playing; barra dettagli accanto a Play/Install.
-- Steam: `FullyInstalled` durante un update reale; frequenza di aggiornamento degli `.acf`.
-- Epic: contenuto reale di `Manifests/Pending/*.item` e presenza di percentuale in-flight.
-- Xbox: se `Get-DeliveryOptimizationStatus` è associabile a un gioco senza admin.
-- Battle.net Agent: 403 per chiamanti non firmati.
-- Riot: eventuale API di progresso senza lockfile.
-- Fallback: falsi positivi (shader cache, salvataggi, mod).
+Senza modifica del tema il plugin si carica; in Desktop All Downloads resta raggiungibile dal menu principale. In Fullscreen serve il pulsante TopBar `OpenDownloadsCommand` descritto in `themes/solaris/README.md`.
 
 ## Test
 
@@ -105,4 +93,26 @@ Questi punti non si possono chiudere su Linux:
 dotnet test tests/DownloadMonitor.Core.Tests/DownloadMonitor.Core.Tests.csproj
 ```
 
-Coprono parser Steam (download, staging, pausa, update vs install, multi-libreria), Epic (`.item`, Pending, log), Battle.net (JSON e 403), fallback (crescita cartella, velocità, dedup), `GameMatcher` e `DownloadMonitorState`.
+Coprono Steam live (log reale `9 Kings` + `.acf` stale + delta I/O a 1 s, re-anchor `.acf`, file preallocati), filtro Active/Queued, cleanup immediato a 100% / `Completed` / `StateFlags == 4` / `scheduler finished`, sync Game Card/Game Details quando `GameContext` arriva a download già in corso, `OpenDownloadsCommand` sempre eseguibile, fallback I/O Epic/Battle.net/Riot, Xbox, I/O locked/malformed, `INotifyPropertyChanged` a ogni tick e stato thread-safe.
+
+## Solaris `Views/GameDetails.xaml`
+
+Non inserire `DownloadMonitor_GameDetailsProgress` nella `StackPanel` orizzontale `Buttons`. In `Grid.Row="6"`:
+
+```xml
+<StackPanel Grid.Row="6" Orientation="Vertical" HorizontalAlignment="Left" VerticalAlignment="Bottom">
+    <ContentControl x:Name="DownloadMonitor_GameDetailsProgress" HorizontalAlignment="Left" Margin="0,0,0,12" />
+    <StackPanel x:Name="Buttons" Orientation="Horizontal" HorizontalAlignment="Left" VerticalAlignment="Bottom">
+        <ButtonEx x:Name="PART_ButtonContext" MaxWidth="250" Width="{Binding ActualWidth, ElementName=TimePlayed}" Margin="0,0,10,0" Tag="Alt" />
+        <!-- figli originali di Buttons -->
+    </StackPanel>
+</StackPanel>
+```
+
+Pulsante TopBar sempre visibile in `Views/Main.xaml`:
+
+```xml
+<ButtonEx x:Name="ButtonDownloadMonitor" Content="&#xe896;" Style="{DynamicResource ButtonIconStyle}" Tag="TopBar"
+    Command="{PluginSettings Plugin=DownloadMonitor, Path=OpenDownloadsCommand}" VerticalAlignment="Center" />
+```
+

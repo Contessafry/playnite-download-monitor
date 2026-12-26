@@ -8,23 +8,56 @@ namespace DownloadMonitor.Plugin.UI
 {
     public sealed class TopBarIndicatorControl : DownloadMonitorControl
     {
-        private readonly TextBlock _kind;
+        private readonly TextBlock _icon;
         private readonly TextBlock _name;
         private readonly TextBlock _percent;
         private readonly TextBlock _speed;
         private readonly ProgressTrack _bar;
-        private readonly Border _queueHost;
-        private readonly StackPanel _queueList;
+        private readonly Border _pill;
 
         protected override bool UsesGameContext => false;
 
         public TopBarIndicatorControl()
         {
-            var root = new StackPanel
+            Focusable = true;
+            Cursor = Cursors.Hand;
+            Margin = new Thickness(12, 0, 0, 0);
+
+            _icon = new TextBlock
             {
-                Orientation = Orientation.Vertical,
-                Margin = new Thickness(12, 0, 0, 0),
-                Cursor = Cursors.Hand
+                FontFamily = SolarisTheme.IconFont,
+                FontSize = 16,
+                Text = SolarisTheme.GlyphDownload,
+                VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(0, 0, 8, 0)
+            };
+            _name = new TextBlock
+            {
+                FontFamily = SolarisTheme.Font,
+                FontSize = 14,
+                MaxWidth = 220,
+                TextTrimming = TextTrimming.CharacterEllipsis,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            _percent = new TextBlock
+            {
+                FontFamily = SolarisTheme.Font,
+                FontSize = 14,
+                Margin = new Thickness(10, 0, 0, 0),
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            _speed = new TextBlock
+            {
+                FontFamily = SolarisTheme.FontLight,
+                FontSize = 13,
+                Margin = new Thickness(8, 0, 0, 0),
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            _bar = new ProgressTrack(6)
+            {
+                Width = 96,
+                Margin = new Thickness(10, 0, 0, 0),
+                VerticalAlignment = VerticalAlignment.Center
             };
 
             var row = new StackPanel
@@ -32,102 +65,79 @@ namespace DownloadMonitor.Plugin.UI
                 Orientation = Orientation.Horizontal,
                 VerticalAlignment = VerticalAlignment.Center
             };
-
-            _kind = MakeText(12, true);
-            _name = MakeText(14, false);
-            _name.Margin = new Thickness(8, 0, 8, 0);
-            _name.MaxWidth = 220;
-            _name.TextTrimming = TextTrimming.CharacterEllipsis;
-            _percent = MakeText(14, true);
-            _speed = MakeText(12, false);
-            _speed.Margin = new Thickness(8, 0, 0, 0);
-            _bar = new ProgressTrack(6) { Width = 90, Margin = new Thickness(8, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
-
-            row.Children.Add(_kind);
+            row.Children.Add(_icon);
             row.Children.Add(_name);
-            row.Children.Add(_percent);
             row.Children.Add(_bar);
+            row.Children.Add(_percent);
             row.Children.Add(_speed);
 
-            _queueList = new StackPanel { Margin = new Thickness(8) };
-            _queueHost = new Border
+            _pill = new Border
             {
-                Margin = new Thickness(0, 6, 0, 0),
-                CornerRadius = new CornerRadius(8),
-                Padding = new Thickness(4),
-                Child = _queueList,
-                Visibility = Visibility.Collapsed,
-                MinWidth = 280
+                CornerRadius = new CornerRadius(12),
+                Padding = new Thickness(12, 6, 12, 6),
+                BorderThickness = new Thickness(1),
+                Child = row,
+                Effect = SolarisTheme.SoftShadow()
             };
+            Content = _pill;
 
-            root.Children.Add(row);
-            root.Children.Add(_queueHost);
-            Content = root;
-            MouseLeftButtonUp += (_, __) => State.ToggleQueue();
+            MouseLeftButtonUp += (_, __) => OpenOverlay();
+            KeyDown += OnKeyDown;
+            GotFocus += (_, __) => ApplyFocus(true);
+            LostFocus += (_, __) => ApplyFocus(false);
         }
 
         protected override void Refresh()
         {
             ApplyTheme();
-            if (!State.HasActive || State.Primary == null)
+            if (!State.HasActive || State.Primary == null || State.Primary.IsComplete)
             {
                 Visibility = Visibility.Collapsed;
-                _queueHost.Visibility = Visibility.Collapsed;
+                Focusable = false;
                 return;
             }
 
             Visibility = Visibility.Visible;
+            Focusable = true;
             var primary = State.Primary;
-            _kind.Text = SolarisTheme.KindLabel(primary.Kind);
-            _name.Text = primary.Name;
+            _icon.Text = SolarisTheme.PhaseGlyph(primary);
+            _name.Text = State.ActiveCount > 1
+                ? primary.Name + "  +" + (State.ActiveCount - 1)
+                : primary.Name;
             _percent.Text = SolarisTheme.FormatPercent(primary.Progress);
             _speed.Text = SolarisTheme.FormatSpeed(primary.BytesPerSecond);
             _bar.SetProgress(primary.Progress);
-
-            _queueHost.Visibility = State.QueueOpen ? Visibility.Visible : Visibility.Collapsed;
-            if (State.QueueOpen)
-            {
-                FillQueue();
-            }
-        }
-
-        private void FillQueue()
-        {
-            _queueList.Children.Clear();
-            foreach (var item in State.GetSnapshot())
-            {
-                var line = new TextBlock
-                {
-                    FontFamily = SolarisTheme.FontLight,
-                    FontSize = SolarisTheme.FontSize(this, "FontSizeXSmall", 14),
-                    Foreground = SolarisTheme.TextBrush(this),
-                    Margin = new Thickness(0, 2, 0, 2),
-                    Text = SolarisTheme.KindLabel(item.Kind) + "  " + item.Name + "  " +
-                           SolarisTheme.FormatPercent(item.Progress) + "  " +
-                           SolarisTheme.FormatSpeed(item.BytesPerSecond)
-                };
-                _queueList.Children.Add(line);
-            }
         }
 
         private void ApplyTheme()
         {
-            _kind.Foreground = SolarisTheme.GlyphBrush(this);
+            _pill.Background = SolarisTheme.ScrimStrongBrush();
+            _pill.BorderBrush = IsFocused ? new SolidColorBrush(SolarisTheme.Glyph) : SolarisTheme.WarmBorderBrush();
+            _icon.Foreground = SolarisTheme.GlyphBrush(this);
             _name.Foreground = SolarisTheme.TextBrush(this);
             _percent.Foreground = SolarisTheme.TextBrush(this);
-            _speed.Foreground = SolarisTheme.GlyphBrush(this);
-            _bar.ApplyTheme(this, SolarisTheme.InstallBrush(this));
-            _queueHost.Background = SolarisTheme.PanelBrush(this);
+            _speed.Foreground = SolarisTheme.GlyphLightBrush(this);
+            _bar.ApplyTheme(this);
         }
 
-        private TextBlock MakeText(double size, bool accent)
+        private void ApplyFocus(bool focused)
         {
-            return new TextBlock
+            _pill.BorderBrush = focused ? new SolidColorBrush(SolarisTheme.Glyph) : SolarisTheme.WarmBorderBrush();
+            _pill.BorderThickness = new Thickness(focused ? 2 : 1);
+        }
+
+        private void OnKeyDown(object sender, KeyEventArgs e)
+        {
+            if (e.Key == Key.Enter || e.Key == Key.Space)
             {
-                FontFamily = accent ? SolarisTheme.Font : SolarisTheme.FontLight,
-                FontSize = size,
-                VerticalAlignment = VerticalAlignment.Center
-            };
+                e.Handled = true;
+                OpenOverlay();
+            }
+        }
+
+        private static void OpenOverlay()
+        {
+            DownloadsOverlay.Show();
         }
     }
 }

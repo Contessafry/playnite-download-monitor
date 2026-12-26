@@ -105,5 +105,33 @@ namespace DownloadMonitor.Core.Tests
             Assert.Null(state.Primary);
             Assert.Empty(state.Active);
         }
+
+        [Fact]
+        public void QueuedItemsStayOutOfActiveAndForGame()
+        {
+            var state = new DownloadMonitorState();
+            var gameId = Guid.Parse("dddddddd-dddd-dddd-dddd-dddddddddddd");
+            state.Replace(new[]
+            {
+                new DownloadStatus
+                {
+                    Store = StoreKind.Steam,
+                    StoreGameId = "730",
+                    PlayniteGameId = gameId,
+                    Name = "CS2",
+                    Phase = DownloadPhase.Queued,
+                    Progress = 0,
+                    BytesPerSecond = 0,
+                    UpdatedAt = DateTime.UtcNow
+                }
+            });
+
+            Assert.False(state.HasActive);
+            Assert.True(state.HasAny);
+            Assert.Empty(state.Active);
+            Assert.Single(state.Queued);
+            Assert.Single(state.All);
+            Assert.Null(state.ForGame(gameId));
+        }
     }
 }

@@ -1,6 +1,7 @@
 using System;
 using System.ComponentModel;
 using System.Windows;
+using System.Windows.Threading;
 using DownloadMonitor.Core;
 using Playnite.SDK.Controls;
 using Playnite.SDK.Models;
@@ -10,14 +11,18 @@ namespace DownloadMonitor.Plugin.UI
     public abstract class DownloadMonitorControl : PluginUserControl
     {
         private bool _subscribed;
+        private Game? _attachedGame;
 
         protected DownloadMonitorState State => DownloadMonitorState.Instance;
+
+        protected GameDownloadSession Session { get; } = new GameDownloadSession(DownloadMonitorState.Instance);
 
         protected DownloadMonitorControl()
         {
             Loaded += OnLoaded;
             Unloaded += OnUnloaded;
             Focusable = false;
+            // Keep Playnite's GameContext binding intact: never assign this.DataContext.
         }
 
         protected abstract void Refresh();
@@ -26,40 +31,78 @@ namespace DownloadMonitor.Plugin.UI
 
         public override void GameContextChanged(Game oldContext, Game newContext)
         {
+            _attachedGame = newContext;
             if (UsesGameContext)
             {
-                RefreshSafe();
+                RefreshForCurrentGame();
             }
         }
 
         private void OnLoaded(object sender, RoutedEventArgs e)
         {
-            if (!_subscribed)
+            try
             {
-                State.PropertyChanged += OnStateChanged;
-                _subscribed = true;
-            }
+                if (!_subscribed)
+                {
+                    State.PropertyChanged += OnStateChanged;
+                    _subscribed = true;
+                }
 
-            RefreshSafe();
+                if (UsesGameContext)
+                {
+                    _attachedGame = GameContext ?? _attachedGame;
+                    RefreshForCurrentGame();
+                    return;
+                }
+
+                RefreshSafe();
+            }
+            catch
+            {
+                Visibility = Visibility.Collapsed;
+            }
         }
 
         private void OnUnloaded(object sender, RoutedEventArgs e)
         {
-            if (_subscribed)
+            try
             {
-                State.PropertyChanged -= OnStateChanged;
-                _subscribed = false;
+                if (_subscribed)
+                {
+                    State.PropertyChanged -= OnStateChanged;
+                    _subscribed = false;
+                }
+            }
+            catch
+            {
             }
         }
 
         private void OnStateChanged(object? sender, PropertyChangedEventArgs e)
         {
-            if (!Dispatcher.CheckAccess())
+            try
             {
-                Dispatcher.BeginInvoke(new Action(RefreshSafe));
-                return;
-            }
+                var dispatcher = Dispatcher;
+                if (dispatcher == null || dispatcher.HasShutdownStarted || dispatcher.HasShutdownFinished)
+                {
+                    return;
+                }
 
+                if (!dispatcher.CheckAccess())
+                {
+                    dispatcher.BeginInvoke(new Action(RefreshSafe), DispatcherPriority.Normal);
+                    return;
+                }
+
+                RefreshSafe();
+            }
+            catch
+            {
+            }
+        }
+
+        protected void RefreshForCurrentGame()
+        {
             RefreshSafe();
         }
 
@@ -67,6 +110,11 @@ namespace DownloadMonitor.Plugin.UI
         {
             try
             {
+                if (UsesGameContext)
+                {
+                    AttachSessionFromGame(ResolveGame());
+                }
+
                 Refresh();
             }
             catch
@@ -77,13 +125,33 @@ namespace DownloadMonitor.Plugin.UI
 
         protected DownloadStatus? CurrentGameStatus()
         {
-            var game = GameContext;
-            if (game == null)
+            return Session.HasActiveDownload ? Session.Current : null;
+        }
+
+        private Game? ResolveGame()
+        {
+            if (_attachedGame != null)
             {
-                return null;
+                return _attachedGame;
             }
 
-            return State.ForGame(game.Id);
+            if (GameContext != null)
+            {
+                return GameContext;
+            }
+
+            return DataContext as Game;
+        }
+
+        private void AttachSessionFromGame(Game? game)
+        {
+            if (game == null)
+            {
+                Session.Clear();
+                return;
+            }
+
+            Session.Attach(game.Id, game.GameId, game.InstallDirectory, game.Name);
         }
     }
 }
