@@ -57,6 +57,11 @@ namespace DownloadMonitor.Core
                 {
                     existing.PlayniteGameId = estimate.PlayniteGameId;
                 }
+
+                if (!existing.EtaSeconds.HasValue)
+                {
+                    existing.EtaSeconds = SpeedEstimator.ComputeEtaSeconds(existing.BytesDone, existing.BytesTotal, existing.BytesPerSecond);
+                }
             }
 
             return merged;

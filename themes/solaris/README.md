@@ -22,14 +22,14 @@ The plugin controls already collapse themselves when idle, so the binding is opt
 Insert after the `GameClosing` panel (after line 4143), still inside the center `StackPanel` (`Grid.Column="1"`):
 
 ```xml
-<ContentControl x:Name="DownloadMonitor_TopBarIndicator" Focusable="False"/>
+<ContentControl x:Name="DownloadMonitor_TopBarIndicator" Focusable="True"/>
 ```
 
 See `Main.xaml.snippet.xaml` and `Main.xaml.diff`.
 
-Note: in horizontal layout Solaris can hide `TopBar` (`TO_TopBarAlwaysVisible=False`). The indicator hides with it. Moving the control outside `TopBar` is a theme-author decision.
+The indicator is focusable. Controller **A** / Enter or a mouse click opens the **All Downloads** overlay. The same panel is available from Playnite's main menu as **Downloads**.
 
-Clicking the indicator toggles the in-control queue. `DownloadMonitor_Queue` can also be placed anywhere as a standalone list.
+Note: in horizontal layout Solaris can hide `TopBar` (`TO_TopBarAlwaysVisible=False`). The indicator hides with it. Use the main menu entry if the top bar is hidden.
 
 ## 2. Game card — `DerivedStyles/ListGameItemTemplate.xaml`
 
@@ -41,7 +41,7 @@ Insert inside `Grid x:Name="Content"` after the BackgroundChanger border and bef
 
 Do **not** edit `DerivedStyles/ListGameItemStyle.xaml`. Playnite injects plugin controls only into the `GameListItem` template.
 
-The badge sits under the cover decorations and may overlap the title / Now Playing strip from `ListGameItemStyle`. Check this visually on Windows.
+The badge is a bottom scrim + pill and only appears while that game is actively transferring.
 
 ## 3. Game details — `Views/GameDetails.xaml`
 
@@ -51,7 +51,15 @@ Insert inside `StackPanel x:Name="Buttons"` immediately after `PART_ButtonContex
 <ContentControl x:Name="DownloadMonitor_GameDetailsProgress"/>
 ```
 
-The same control name also works in the horizontal details panel of `Views/Main.xaml` if you want progress there too.
+The details card collapses as soon as the download completes.
+
+## 4. Optional standalone queue
+
+```xml
+<ContentControl x:Name="DownloadMonitor_Queue"/>
+```
+
+Shows **Active** and **Queued / Paused**. The Fullscreen overlay opened from the top bar is the controller-first path.
 
 ## Other themes
 

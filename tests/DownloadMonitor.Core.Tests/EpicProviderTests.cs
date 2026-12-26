@@ -23,6 +23,7 @@ namespace DownloadMonitor.Core.Tests
             Assert.Null(item.Progress);
             Assert.True(item.IsEstimate);
             Assert.Equal(DownloadKind.Install, item.Kind);
+            Assert.Equal(DownloadPhase.Queued, item.Phase);
         }
 
         [Fact]
@@ -49,6 +50,7 @@ namespace DownloadMonitor.Core.Tests
             var item = Assert.Single(new EpicDownloadProvider(fs, new FakeClock(), "C:\\Manifests", "C:\\Manifests\\Pending", null).Poll());
             Assert.Equal(DownloadKind.Update, item.Kind);
             Assert.Null(item.Progress);
+            Assert.Equal(DownloadPhase.Queued, item.Phase);
         }
 
         [Fact]

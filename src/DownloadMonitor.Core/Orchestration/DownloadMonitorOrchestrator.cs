@@ -16,6 +16,7 @@ namespace DownloadMonitor.Core
         private readonly TimeSpan _activeInterval;
         private readonly TimeSpan _idleInterval;
         private readonly object _gate = new object();
+        private readonly SemaphoreSlim _pollLock = new SemaphoreSlim(1, 1);
         private CancellationTokenSource? _cts;
         private Task? _loop;
 
@@ -55,6 +56,11 @@ namespace DownloadMonitor.Core
 
                 foreach (var status in polled)
                 {
+                    if (status == null || status.Phase == DownloadPhase.Completed || status.Phase == DownloadPhase.Failed)
+                    {
+                        continue;
+                    }
+
                     dedicated.Add(status);
                 }
             }
@@ -94,10 +100,28 @@ namespace DownloadMonitor.Core
 
         public void Publish(IReadOnlyList<DownloadStatus> snapshot)
         {
-            void Apply() => _state.Replace(snapshot);
+            void Apply()
+            {
+                try
+                {
+                    _state.Replace(snapshot);
+                }
+                catch
+                {
+                    // Never throw into the UI dispatcher.
+                }
+            }
+
             if (_marshal != null)
             {
-                _marshal(Apply);
+                try
+                {
+                    _marshal(Apply);
+                }
+                catch
+                {
+                    Apply();
+                }
             }
             else
             {
@@ -150,21 +174,44 @@ namespace DownloadMonitor.Core
         public void Dispose()
         {
             Stop();
+            _pollLock.Dispose();
         }
 
         private async Task RunAsync(CancellationToken token)
         {
             while (!token.IsCancellationRequested)
             {
-                IReadOnlyList<DownloadStatus> snapshot;
+                IReadOnlyList<DownloadStatus> snapshot = Array.Empty<DownloadStatus>();
+                var entered = false;
                 try
                 {
-                    snapshot = PollOnce();
-                    Publish(snapshot);
+                    entered = await _pollLock.WaitAsync(0, token).ConfigureAwait(false);
+                    if (entered)
+                    {
+                        snapshot = PollOnce();
+                        Publish(snapshot);
+                    }
+                }
+                catch (OperationCanceledException)
+                {
+                    break;
                 }
                 catch
                 {
                     snapshot = Array.Empty<DownloadStatus>();
+                }
+                finally
+                {
+                    if (entered)
+                    {
+                        try
+                        {
+                            _pollLock.Release();
+                        }
+                        catch
+                        {
+                        }
+                    }
                 }
 
                 var delay = snapshot.Count > 0 ? _activeInterval : _idleInterval;
@@ -173,6 +220,10 @@ namespace DownloadMonitor.Core
                     await Task.Delay(delay, token).ConfigureAwait(false);
                 }
                 catch (TaskCanceledException)
+                {
+                    break;
+                }
+                catch (OperationCanceledException)
                 {
                     break;
                 }

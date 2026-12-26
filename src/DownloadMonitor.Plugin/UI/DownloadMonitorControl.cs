@@ -1,6 +1,7 @@
 using System;
 using System.ComponentModel;
 using System.Windows;
+using System.Windows.Threading;
 using DownloadMonitor.Core;
 using Playnite.SDK.Controls;
 using Playnite.SDK.Models;
@@ -34,33 +35,58 @@ namespace DownloadMonitor.Plugin.UI
 
         private void OnLoaded(object sender, RoutedEventArgs e)
         {
-            if (!_subscribed)
+            try
             {
-                State.PropertyChanged += OnStateChanged;
-                _subscribed = true;
-            }
+                if (!_subscribed)
+                {
+                    State.PropertyChanged += OnStateChanged;
+                    _subscribed = true;
+                }
 
-            RefreshSafe();
+                RefreshSafe();
+            }
+            catch
+            {
+                Visibility = Visibility.Collapsed;
+            }
         }
 
         private void OnUnloaded(object sender, RoutedEventArgs e)
         {
-            if (_subscribed)
+            try
             {
-                State.PropertyChanged -= OnStateChanged;
-                _subscribed = false;
+                if (_subscribed)
+                {
+                    State.PropertyChanged -= OnStateChanged;
+                    _subscribed = false;
+                }
+            }
+            catch
+            {
             }
         }
 
         private void OnStateChanged(object? sender, PropertyChangedEventArgs e)
         {
-            if (!Dispatcher.CheckAccess())
+            try
             {
-                Dispatcher.BeginInvoke(new Action(RefreshSafe));
-                return;
-            }
+                var dispatcher = Dispatcher;
+                if (dispatcher == null || dispatcher.HasShutdownStarted || dispatcher.HasShutdownFinished)
+                {
+                    return;
+                }
 
-            RefreshSafe();
+                if (!dispatcher.CheckAccess())
+                {
+                    dispatcher.BeginInvoke(new Action(RefreshSafe), DispatcherPriority.Background);
+                    return;
+                }
+
+                RefreshSafe();
+            }
+            catch
+            {
+            }
         }
 
         private void RefreshSafe()
