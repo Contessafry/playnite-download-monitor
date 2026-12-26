@@ -1,0 +1,12 @@
+--- a/Views/Main.xaml
++++ b/Views/Main.xaml
+@@ -4142,6 +4142,9 @@
+                                                 </StackPanel>
+                                             </StackPanel>
+ 
++                                            <!-- DownloadMonitor: live store downloads/updates. GameContext is the selected game; the control reads global state. -->
++                                            <ContentControl x:Name="DownloadMonitor_TopBarIndicator" Focusable="False"/>
++
+                                             <!-- Icons -->
+                                             <StackPanel x:Name="IconTopBar" Orientation="Horizontal" HorizontalAlignment="Center" Visibility="Collapsed">
+                                                 <Grid Height="30" Visibility="{PluginSettings Plugin=ThemeOptions, Path=Options[TO_LibraryIcons], FallbackValue=Visible}">

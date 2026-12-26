@@ -1,0 +1,8 @@
+<!--
+  Solaris 1.3.12 — DerivedStyles/ListGameItemTemplate.xaml
+  Insert inside Grid x:Name="Content" after the BackgroundChanger Border (after line 51)
+  and before BorderDarken (line 54).
+  Do NOT put this in DerivedStyles/ListGameItemStyle.xaml: Playnite injects plugin
+  controls only into the GameListItem template.
+-->
+<ContentControl x:Name="DownloadMonitor_GameCardBadge" VerticalAlignment="Bottom" IsHitTestVisible="False"/>

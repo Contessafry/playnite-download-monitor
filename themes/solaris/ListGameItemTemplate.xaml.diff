@@ -1,0 +1,13 @@
+--- a/DerivedStyles/ListGameItemTemplate.xaml
++++ b/DerivedStyles/ListGameItemTemplate.xaml
+@@ -51,6 +51,10 @@
+                         </Border>
+ 
+                         <!-- Darken Uninstalled Games -->
++
++                        <!-- DownloadMonitor: badge on the GameListItem template, not ListGameItemStyle. -->
++                        <ContentControl x:Name="DownloadMonitor_GameCardBadge" VerticalAlignment="Bottom" IsHitTestVisible="False"/>
++
+                         <Border x:Name="BorderDarken" CornerRadius="{DynamicResource TO_CoverCornerRadius}" Background="{DynamicResource OverlayBrush}" Visibility="Hidden" />
+                     </Grid>
+                  
